@@ -24,6 +24,20 @@ Notes:
 
 ## 3. Build & Run
 
+### Option A: Docker Compose (Recommended for Homelab)
+
+`Dockerfile` uses `node:22-slim` (built-in `node:sqlite`) and mounts persistent SQLite data at `/app/data`:
+
+```bash
+cp .env.example .env.local
+# Edit .env.local with AI_API_KEY and APP_PASSCODE
+docker compose up -d --build
+```
+
+Default port is `3006:3000` (override via `APP_PORT`) and SQLite host volume is `./data` (override via `IELTS_DATA_DIR`, e.g. `/path/to/homelab/data/ielts-studio`).
+
+### Option B: Bare-Metal Node
+
 ```bash
 npm ci
 npm run build
