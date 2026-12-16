@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Edinburgh IELTS Studio
 
-## Getting Started
+An integrated IELTS LMS covering **Listening, Reading, Writing, and Speaking** (both **Academic** and **General Training**), built with **Next.js 16.5**, **React 19**, **Tailwind CSS v4**, and an **OpenAI-compatible AI engine** (pre-configured for **NusaGate**).
 
-First, run the development server:
+## Key Features
+
+- **4 IELTS Modules + Full Mock Test (`2h 45m`)**:
+  - **Listening**: Multi-speaker British/Australian Web Speech TTS (Safari-chunked), Play-once exam mode, transcript reveal, deterministic answer check, and AI distractor explanation.
+  - **Reading**: Split-pane passage & interactive questions (`TFNG`, `YNNG`, `MCQ`, `Matching Headings`, `Completion`, `Short Answer`) with official Academic vs General Training band curves.
+  - **Writing**: Academic Task 1 SVG visual renderer (`line`, `bar`, `pie`, `table`, `process`) & General Training Letters (`formal`, `semi-formal`, `informal`), Task 2 essays, live word counters, strict 4-criteria IELTS rubric grading, and Band 8+ rewrites.
+  - **Speaking**: Interactive AI Examiner (`Part 1`, `Part 2` Cue Card with 1m prep / 2m talk timers, `Part 3`), live speech-to-text, `MediaRecorder` self-playback (`audio/mp4` Safari fallback), and manual text editing.
+- **LMS Experience**:
+  - Pre-test **Exercise Lobby** & **Full Mock Lobby** (standby timer until start, Bank Soal vs AI Generate, built-in **Strategy Guide**).
+  - **21 Offline Starter Pack Sets** (`0` tokens) across all 4 modules + local cache for AI-generated sets.
+  - **Course Progress**, **Study Streak**, **Today's Plan**, **Practice Focus** accuracy tracker, clickable **Recent Sessions** review, and **Vocabulary & Mistake Notebook** with **Flashcards**.
+  - **Light Mode Default** (*Edinburgh Morning Mist*) + **Dark Mode** (*Edinburgh Twilight*) with iOS-style frosted glass Bento layout.
+  - **4-Step Setup Wizard** on first visit + **AI Loading Overlay** with progress bar and supportive quotes.
+
+## Quick Start (Local Development)
 
 ```bash
+npm install
+cp .env.example .env.local   # optional: configure server-side AI key + passcode
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Desktop: `http://localhost:3000`
+- Mobile on same Wi-Fi: `http://<laptop-lan-ip>:3000` (`package.json` binds `-H 0.0.0.0` and `next.config.ts` auto-allows local IPv4 origins in dev).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Recommended NusaGate Models
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Configure in **Settings** (or via `.env.local` server-side key):
+- **Base URL**: `https://api.nusagate.com/v1`
+- **Generator / Speaking**: `gpt-6-luna` (lowest input cost, fast latency) or `glm-5.3-flash` (lowest output cost)
+- **Writing / Review Grader**: `deepseek-v4.1-flash` (strong rubric reasoning)
 
-## Learn More
+## Security Overview
 
-To learn more about Next.js, take a look at the following resources:
+- **Server-Side Key + Passcode (Recommended for Hosting)**: Set `AI_API_KEY`, `AI_BASE_URL`, and `APP_PASSCODE` on the server. Users unlock AI with the passcode (`HttpOnly` HMAC-SHA256 cookie, rate-limited after 5 failed attempts), so the API key never enters the browser.
+- **SSRF Protection**: `/api/ai` forces HTTPS in production and blocks private, loopback, and cloud metadata IPs.
+- **Security Headers**: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, and `Permissions-Policy` configured in `next.config.ts`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Documentation
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- [DEPLOY.md](./DEPLOY.md) — Homelab deployment (Node/PM2/systemd, Cloudflare Tunnel / Caddy / Nginx HTTPS for Safari Mic).
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — Codebase map, `localStorage` schemas, API contracts, token optimization, and Safari workarounds for maintainers & AI agents.
+- [AGENTS.md](./AGENTS.md) — Coding & verification rules for AI agents.
 
-## Deploy on Vercel
+## Scripts
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npx tsc --noEmit   # TypeScript check
+npm run lint       # ESLint (React 19 + Next.js 16.5 rules)
+npm run build      # Production build
+npm run start      # Production server
+```

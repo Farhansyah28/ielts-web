@@ -1,69 +1,949 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { EdinburghBackdrop } from '@/components/EdinburghBackdrop';
+import { ListeningModule } from '@/components/ListeningModule';
+import { MockTestRunner } from '@/components/MockTestRunner';
+import { NotebookModal } from '@/components/NotebookModal';
+import { ReadingModule } from '@/components/ReadingModule';
+import { SettingsModal } from '@/components/SettingsModal';
+import { SetupWizard } from '@/components/SetupWizard';
+import { SpeakingModule } from '@/components/SpeakingModule';
+import { WritingModule } from '@/components/WritingModule';
+import { getServerAIStatus, isAIReady } from '@/lib/ai-client';
+import { averageIeltsBand } from '@/lib/ielts';
+import {
+  getStarterReadingSets,
+  getStarterWritingSets,
+  STARTER_LISTENING_SETS,
+  STARTER_SPEAKING_SETS,
+} from '@/lib/starter-pack';
+import {
+  DEFAULT_SETTINGS,
+  getCompletedTestMap,
+  getStudyActivity,
+  getWeakestQuestionTypes,
+  loadExamMode,
+  loadHistory,
+  loadMistakes,
+  loadOnboarded,
+  loadSettings,
+  loadTheme,
+  loadVocab,
+  saveExamMode,
+  saveTheme,
+  syncFromServer,
+  ThemeMode,
+} from '@/lib/storage';
+import {
+  AISettings,
+  AttemptRecord,
+  ExamMode,
+  MistakeEntry,
+  ModuleType,
+  QuestionType,
+  VocabEntry,
+} from '@/lib/types';
+import {
+  BookMarked,
+  BookOpen,
+  Check,
+  Compass,
+  Flame,
+  Headphones,
+  LayoutGrid,
+  Mic,
+  Moon,
+  PenTool,
+  PlayCircle,
+  Settings,
+  Sun,
+  X,
+} from 'lucide-react';
+
+type ActiveView = 'home' | ModuleType | 'mock';
+
+export default function HomePage() {
+  const [settings, setSettings] = useState<AISettings>(DEFAULT_SETTINGS);
+  const [mode, setMode] = useState<ExamMode>('academic');
+  const [theme, setTheme] = useState<ThemeMode>('light');
+  const [view, setView] = useState<ActiveView>('home');
+  const [history, setHistory] = useState<AttemptRecord[]>([]);
+  const [vocab, setVocab] = useState<VocabEntry[]>([]);
+  const [mistakes, setMistakes] = useState<MistakeEntry[]>([]);
+  const [weakTypes, setWeakTypes] = useState<
+    { type: QuestionType; accuracy: number; total: number }[]
+  >([]);
+  const [completedMap, setCompletedMap] = useState<
+    Record<string, { attempts: number; bestBand: number }>
+  >({});
+  const [activity, setActivity] = useState<{
+    streakDays: number;
+    todayModules: ModuleType[];
+  }>({ streakDays: 0, todayModules: [] });
+  const [selectedAttempt, setSelectedAttempt] = useState<AttemptRecord | null>(null);
+  const [aiReady, setAiReady] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showNotebook, setShowNotebook] = useState(false);
+  const [showWizard, setShowWizard] = useState(false);
+
+  const applyLocalState = useCallback(() => {
+    const savedTheme = loadTheme();
+    const loadedSettings = loadSettings();
+    setSettings(loadedSettings);
+    setMode(loadExamMode());
+    setTheme(savedTheme);
+    document.documentElement.dataset.theme = savedTheme;
+    setHistory(loadHistory());
+    setVocab(loadVocab());
+    setMistakes(loadMistakes());
+    setWeakTypes(getWeakestQuestionTypes());
+    setCompletedMap(getCompletedTestMap());
+    setActivity(getStudyActivity());
+    setAiReady(isAIReady(loadedSettings));
+    setShowWizard(!loadOnboarded());
+  }, []);
+
+  const refreshData = useCallback(() => {
+    applyLocalState();
+    getServerAIStatus().then(() => {
+      setAiReady(isAIReady(loadSettings()));
+    });
+  }, [applyLocalState]);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      refreshData();
+      syncFromServer().then(({ synced }) => {
+        if (synced) applyLocalState();
+      });
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [applyLocalState, refreshData]);
+
+  const handleToggleMode = (nextMode: ExamMode) => {
+    setMode(nextMode);
+    saveExamMode(nextMode);
+  };
+
+  const handleToggleTheme = () => {
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    saveTheme(next);
+    document.documentElement.dataset.theme = next;
+  };
+
+  const latestBands = useMemo(() => {
+    const findLatest = (mod: ModuleType) =>
+      history.find((h) => h.module === mod)?.band;
+    const l = findLatest('listening');
+    const r = findLatest('reading');
+    const w = findLatest('writing');
+    const s = findLatest('speaking');
+    const valid = [l, r, w, s].filter((v): v is number => typeof v === 'number');
+    return {
+      listening: l,
+      reading: r,
+      writing: w,
+      speaking: s,
+      overall: valid.length > 0 ? averageIeltsBand(valid) : 0,
+    };
+  }, [history]);
+
+  const navItems: {
+    id: ActiveView;
+    label: string;
+    landmark: string;
+    icon: typeof LayoutGrid;
+    band?: number;
+    accent: string;
+  }[] = [
+    {
+      id: 'home',
+      label: 'Overview',
+      landmark: 'Study Dashboard',
+      icon: LayoutGrid,
+      accent: 'text-[#d4a574]',
+    },
+    {
+      id: 'listening',
+      label: 'Listening',
+      landmark: 'Audio & Script',
+      icon: Headphones,
+      band: latestBands.listening,
+      accent: 'text-[#88b4e6]',
+    },
+    {
+      id: 'reading',
+      label: 'Reading',
+      landmark: 'Passages & Qs',
+      icon: BookOpen,
+      band: latestBands.reading,
+      accent: 'text-[#d4a574]',
+    },
+    {
+      id: 'writing',
+      label: 'Writing',
+      landmark: 'Task 1 & 2',
+      icon: PenTool,
+      band: latestBands.writing,
+      accent: 'text-[#b59ce6]',
+    },
+    {
+      id: 'speaking',
+      label: 'Speaking',
+      landmark: 'Part 1–3 Interview',
+      icon: Mic,
+      band: latestBands.speaking,
+      accent: 'text-[#7ab88e]',
+    },
+    {
+      id: 'mock',
+      label: 'Full Mock',
+      landmark: '2h 45m Exam',
+      icon: PlayCircle,
+      accent: 'text-[#d4a574]',
+    },
+  ];
+
+  const ringRadius = 46;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const bandRatio = Math.min(1, latestBands.overall / 9);
+  const ringOffset = ringCircumference * (1 - bandRatio);
+
+  const starterCounts = {
+    listening: STARTER_LISTENING_SETS.length,
+    reading: getStarterReadingSets(mode).length,
+    writing: getStarterWritingSets(mode).length,
+    speaking: STARTER_SPEAKING_SETS.length,
+  };
+
+  const trackStarterIds = [
+    ...STARTER_LISTENING_SETS.map((s) => s.id),
+    ...getStarterReadingSets(mode).map((s) => s.id),
+    ...getStarterWritingSets(mode).map((s) => s.id),
+    ...STARTER_SPEAKING_SETS.map((s) => s.id),
+  ];
+  const completedStarterCount = trackStarterIds.filter((id) =>
+    Boolean(completedMap[id])
+  ).length;
+  const coursePct =
+    trackStarterIds.length > 0
+      ? Math.round((completedStarterCount / trackStarterIds.length) * 100)
+      : 0;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+    <div className="relative min-h-screen w-full overflow-x-hidden px-3 py-3 pb-[max(3.5rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-5 lg:px-6">
+      <EdinburghBackdrop />
+
+      <div className="mx-auto flex w-full max-w-[1640px] flex-col gap-4 lg:flex-row lg:items-start lg:gap-5">
+        {/* Desktop Left Glass Rail */}
+        <aside className="ios-glass-rail hidden w-[268px] shrink-0 flex-col justify-between rounded-[28px] p-4 lg:sticky lg:top-5 lg:flex lg:min-h-[calc(100vh-2.5rem)] xl:w-[286px]">
+          <div className="space-y-5">
+            {/* Crest */}
+            <div className="flex items-center gap-3 px-1">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#d4a574]/40 bg-[#d4a574]/15 text-[#d4a574]">
+                <Compass className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate font-serif text-lg font-semibold leading-tight text-[#f4f1ea]">
+                  {settings.learnerName ? `${settings.learnerName}’s Desk` : 'Edinburgh IELTS'}
+                </p>
+                <p className="text-[10px] uppercase tracking-[0.16em] text-slate-400">
+                  Edinburgh · {mode === 'academic' ? 'Academic' : 'General'}
+                </p>
+              </div>
+            </div>
+
+            {/* Navigation */}
+            <nav className="space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setView(item.id)}
+                    className={`flex w-full items-center justify-between rounded-2xl px-3 py-2.5 text-left transition ${
+                      active
+                        ? 'border border-white/15 bg-white/10 text-white shadow-sm'
+                        : 'border border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className={`h-4 w-4 ${active ? item.accent : 'text-slate-400'}`} />
+                      <span>
+                        <span className="block text-xs font-semibold">{item.label}</span>
+                        <span className="block text-[10px] text-slate-400">
+                          {item.landmark}
+                        </span>
+                      </span>
+                    </span>
+                    {typeof item.band === 'number' && (
+                      <span className="rounded-lg bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#d4a574]">
+                        {item.band.toFixed(1)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Bottom Rail Controls */}
+          <div className="space-y-2.5 border-t border-white/10 pt-4">
+            <button
+              type="button"
+              onClick={() => setShowNotebook(true)}
+              className="ios-glass-soft flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs text-slate-200 transition hover:bg-white/10"
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+              <span className="flex items-center gap-2 font-medium">
+                <BookMarked className="h-4 w-4 text-[#d4a574]" />
+                Vocab & Mistakes
+              </span>
+              <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px]">
+                {vocab.length + mistakes.length}
+              </span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleToggleTheme}
+                className="ios-glass-soft flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-medium text-slate-200 transition hover:bg-white/10"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="h-3.5 w-3.5 text-[#d4a574]" />
+                    Light
+                  </>
+                ) : (
+                  <>
+                    <Moon className="h-3.5 w-3.5 text-[#8f74c2]" />
+                    Dark
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowSettings(true)}
+                className={`flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-medium transition ${
+                  aiReady
+                    ? 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10'
+                    : 'border-[#d4a574]/50 bg-[#d4a574]/10 text-[#d4a574]'
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>{aiReady ? 'Settings' : 'Setup AI'}</span>
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    aiReady ? 'bg-[#5c8d6d]' : 'bg-[#d4a574]'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* Mobile / Tablet Compact Header + Nav */}
+        <header className="ios-glass flex flex-col gap-3 rounded-3xl p-3.5 lg:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#d4a574]/40 bg-[#d4a574]/15 text-[#d4a574]">
+                <Compass className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.16em] text-[#d4a574]">
+                  Edinburgh Studio
+                </p>
+                <h1 className="font-serif text-base font-semibold text-white">
+                  {settings.learnerName ? `${settings.learnerName}’s Desk` : 'IELTS Companion'}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleToggleTheme}
+                className="ios-pill rounded-xl p-2 text-slate-200"
+                aria-label="Toggle light or dark mode"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="h-4 w-4 text-[#d4a574]" />
+                ) : (
+                  <Moon className="h-4 w-4 text-[#8f74c2]" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowNotebook(true)}
+                className="ios-pill rounded-xl p-2 text-slate-200"
+                aria-label="Open notebook"
+              >
+                <BookMarked className="h-4 w-4 text-[#d4a574]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSettings(true)}
+                className="ios-pill rounded-xl p-2 text-slate-200"
+                aria-label="Open settings"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setView(item.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-[#d4a574] text-[#0c0f14]'
+                      : 'bg-white/5 text-slate-300'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </header>
+
+        {/* Main Full-Width Bento Stage */}
+        <main className="min-w-0 flex-1 space-y-4">
+          {view === 'home' && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+              {/* Row 1 Left: Edinburgh Editorial Hero */}
+              <section className="ios-glass relative overflow-hidden rounded-[28px] p-6 sm:p-7 md:col-span-7 xl:col-span-8">
+                <div className="relative z-10 flex h-full flex-col justify-between gap-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center rounded-full border border-[#d4a574]/30 bg-[#d4a574]/10 px-3 py-1 text-[11px] font-medium text-[#d4a574]">
+                      {mode === 'academic' ? 'IELTS Academic' : 'IELTS General Training'}
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {starterCounts.listening +
+                        starterCounts.reading +
+                        starterCounts.writing +
+                        starterCounts.speaking}{' '}
+                      Starter Sets · Saved Locally
+                    </span>
+                  </div>
+
+                  <div className="max-w-2xl">
+                    <h2 className="font-serif text-3xl font-semibold leading-[1.12] tracking-tight text-[#f4f1ea] sm:text-4xl xl:text-[42px]">
+                      {settings.learnerName ? `Welcome back, ${settings.learnerName}. ` : ''}
+                      Target Band{' '}
+                      <span className="text-[#d4a574]">
+                        {settings.targetBand.toFixed(1)}
+                      </span>
+                    </h2>
+                    <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                      Latihan Listening, Reading, Writing, dan Speaking dengan format resmi IELTS, lengkap dengan koreksi otomatis dan catatan kesalahan.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setView('mock')}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-[#d4a574] px-5 py-3 text-xs font-semibold text-[#0c0f14] transition hover:brightness-110 sm:text-sm"
+                    >
+                      <PlayCircle className="h-4 w-4" />
+                      Start Full Mock (2h 45m)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowWizard(true)}
+                      className="rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-3 text-xs font-medium text-white transition hover:bg-white/10 sm:text-sm"
+                    >
+                      Setup Guide
+                    </button>
+                  </div>
+                </div>
+
+                {/* Architectural Castle Line Art Accent */}
+                <svg
+                  viewBox="0 0 240 160"
+                  className="pointer-events-none absolute -bottom-2 right-4 hidden h-40 w-56 opacity-[0.14] xl:block"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="none"
+                    stroke="#d4a574"
+                    strokeWidth="1.5"
+                    d="M15,150 L15,112 L42,112 L42,88 L56,88 L56,64 L78,64 L78,44 L118,44 L118,64 L144,64 L144,86 L176,86 L176,108 L225,108 L225,150 M78,44 L78,28 L88,28 L88,36 L98,36 L98,28 L108,28 L108,36 L118,36 L118,44 M68,150 L68,118 C68,104 92,104 92,118 L92,150"
+                  />
+                </svg>
+              </section>
+
+              {/* Row 1 Right: Band Overview Ring */}
+              <section className="ios-glass flex flex-col justify-between rounded-[28px] p-6 md:col-span-5 xl:col-span-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Band Overview
+                  </span>
+                  <span className="rounded-full bg-[#5c8d6d]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#8ed0a4]">
+                    Target {settings.targetBand.toFixed(1)}
+                  </span>
+                </div>
+
+                <div className="my-4 flex items-center gap-5">
+                  <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
+                    <svg viewBox="0 0 112 112" className="h-28 w-28 -rotate-90">
+                      <circle
+                        cx="56"
+                        cy="56"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="var(--chart-grid)"
+                        strokeWidth="9"
+                      />
+                      <circle
+                        cx="56"
+                        cy="56"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="#d4a574"
+                        strokeWidth="9"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                      />
+                    </svg>
+                    <div className="absolute text-center">
+                      <span className="block font-serif text-3xl font-bold text-white">
+                        {latestBands.overall > 0 ? latestBands.overall.toFixed(1) : '—'}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Overall
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 space-y-2.5">
+                    {(
+                      [
+                        ['Listening', latestBands.listening, '#88b4e6'],
+                        ['Reading', latestBands.reading, '#d4a574'],
+                        ['Writing', latestBands.writing, '#8f74c2'],
+                        ['Speaking', latestBands.speaking, '#5c8d6d'],
+                      ] as const
+                    ).map(([label, val, color]) => (
+                      <div key={label} className="space-y-1">
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-slate-300">{label}</span>
+                          <span className="font-mono font-semibold text-white">
+                            {val ? val.toFixed(1) : '—'}
+                          </span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${val ? (val / 9) * 100 : 6}%`,
+                              backgroundColor: val ? color : 'rgba(255,255,255,0.18)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-400">
+                  {history.length > 0
+                    ? `Terakhir dihitung dari ${history.length} sesi latihan.`
+                    : 'Selesaikan satu modul untuk menghitung estimasi Band.'}
+                </p>
+              </section>
+
+              {/* Row 2: 4 Skill Bento Cards */}
+              {(
+                [
+                  {
+                    id: 'listening' as const,
+                    landmark: 'Module 01 · Audio',
+                    title: 'Listening',
+                    meta: `${starterCounts.listening} Starter Sets · Audio`,
+                    desc: 'Multi-speaker UK/AU TTS, play-once mode, & AI distractor review.',
+                    icon: Headphones,
+                    band: latestBands.listening,
+                    tint: 'border-t-[#88b4e6]/50 hover:border-[#88b4e6]/55',
+                    iconBg: 'bg-[#88b4e6]/15 text-[#88b4e6]',
+                  },
+                  {
+                    id: 'reading' as const,
+                    landmark: 'Module 02 · Passages',
+                    title: 'Reading',
+                    meta: `${starterCounts.reading} ${mode === 'academic' ? 'Acad' : 'Gen'} Sets · Passages`,
+                    desc: 'Split-pane passage, T/F/NG, Matching Headings & evidence quotes.',
+                    icon: BookOpen,
+                    band: latestBands.reading,
+                    tint: 'border-t-[#d4a574]/50 hover:border-[#d4a574]/55',
+                    iconBg: 'bg-[#d4a574]/15 text-[#d4a574]',
+                  },
+                  {
+                    id: 'writing' as const,
+                    landmark: 'Module 03 · Essays',
+                    title: 'Writing',
+                    meta: `${starterCounts.writing} Prompt Sets · Task 1 & 2`,
+                    desc: 'SVG Line/Bar/Pie/Process charts or letters + strict 4-criteria rubric.',
+                    icon: PenTool,
+                    band: latestBands.writing,
+                    tint: 'border-t-[#8f74c2]/50 hover:border-[#8f74c2]/55',
+                    iconBg: 'bg-[#8f74c2]/15 text-[#b59ce6]',
+                  },
+                  {
+                    id: 'speaking' as const,
+                    landmark: 'Module 04 · Interview',
+                    title: 'Speaking',
+                    meta: `${starterCounts.speaking} Interview Sets · Part 1–3`,
+                    desc: 'AI Examiner voice turn, cue card timer, Safari audio + text fallback.',
+                    icon: Mic,
+                    band: latestBands.speaking,
+                    tint: 'border-t-[#5c8d6d]/50 hover:border-[#5c8d6d]/55',
+                    iconBg: 'bg-[#5c8d6d]/15 text-[#7ab88e]',
+                  },
+                ] as const
+              ).map((card) => {
+                const Icon = card.icon;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => setView(card.id)}
+                    className={`ios-glass group flex flex-col justify-between rounded-[26px] border-t-2 p-5 text-left transition duration-200 hover:-translate-y-0.5 md:col-span-6 xl:col-span-3 ${card.tint}`}
+                  >
+                    <div>
+                      <div className="mb-4 flex items-center justify-between">
+                        <div className={`flex h-11 w-11 items-center justify-center rounded-2xl ${card.iconBg}`}>
+                          <Icon className="h-5 w-5" />
+                        </div>
+                        {typeof card.band === 'number' ? (
+                          <span className="rounded-xl bg-white/10 px-2.5 py-1 font-mono text-xs font-semibold text-white">
+                            Band {card.band.toFixed(1)}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-medium text-slate-400">
+                            Ready
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-[10px] uppercase tracking-[0.16em] text-slate-400">
+                        {card.landmark}
+                      </p>
+                      <h3 className="mt-0.5 font-serif text-2xl font-semibold text-[#f4f1ea]">
+                        {card.title}
+                      </h3>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                        {card.desc}
+                      </p>
+                    </div>
+
+                    <p className="mt-4 border-t border-white/10 pt-3 font-mono text-[11px] text-slate-400 group-hover:text-slate-200">
+                      {card.meta} →
+                    </p>
+                  </button>
+                );
+              })}
+
+              {/* Row 2.5: LMS Course Progress & Daily Study Plan */}
+              <section className="ios-glass flex flex-col justify-between gap-4 rounded-[26px] p-5 md:col-span-12 lg:flex-row lg:items-center">
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h3 className="text-sm font-semibold text-white">
+                      Course Progress ({mode === 'academic' ? 'Academic' : 'General'})
+                    </h3>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#d4a574]/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#d4a574]">
+                      <Flame className="h-3 w-3" />
+                      {activity.streakDays} day streak
+                    </span>
+                    <span className="font-mono text-xs text-slate-400">
+                      {completedStarterCount}/{trackStarterIds.length} Starter Sets ({coursePct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#d4a574] to-[#68a37d] transition-all"
+                      style={{ width: `${Math.max(4, coursePct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-medium text-slate-400">
+                    Today’s Plan:
+                  </span>
+                  {(['listening', 'reading', 'writing', 'speaking'] as const).map(
+                    (mod) => {
+                      const doneToday = activity.todayModules.includes(mod);
+                      return (
+                        <button
+                          key={mod}
+                          type="button"
+                          onClick={() => setView(mod)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium capitalize transition ${
+                            doneToday
+                              ? 'bg-[#68a37d]/20 text-[#9ae6b4]'
+                              : 'bg-white/[0.06] text-slate-200 hover:bg-white/10'
+                          }`}
+                        >
+                          {doneToday && <Check className="h-3 w-3" />}
+                          {mod}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </section>
+
+              {/* Row 3: Analytical & Vault Bento Row */}
+              <section className="ios-glass rounded-[28px] p-5 md:col-span-12 xl:col-span-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-white">Recent Sessions</h3>
+                  <span className="font-mono text-xs text-slate-400">
+                    {history.length} logged · klik untuk review
+                  </span>
+                </div>
+                {history.length === 0 ? (
+                  <div className="ios-glass-soft rounded-2xl p-6 text-center text-xs text-slate-400">
+                    Belum ada riwayat tes. Pilih modul di atas atau mulai dari Starter Pack (0 token).
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {history.slice(0, 4).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSelectedAttempt(item)}
+                        className="ios-glass-soft flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left text-xs transition hover:bg-white/10"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-white">{item.title}</p>
+                          <p className="text-[11px] capitalize text-slate-400">
+                            {item.module} · {item.mode} · {item.summary}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-xl bg-[#d4a574]/20 px-2.5 py-1 font-mono font-semibold text-[#d4a574]">
+                          {item.band.toFixed(1)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="ios-glass flex flex-col justify-between rounded-[28px] p-5 md:col-span-6 xl:col-span-4">
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-white">
+                      Practice Focus
+                    </h3>
+                    <span className="text-[11px] text-[#b59ce6]">Question Accuracy</span>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Pemetaan tipe soal yang paling sering salah agar latihan berikutnya lebih tepat sasaran.
+                  </p>
+                </div>
+
+                {weakTypes.length > 0 ? (
+                  <div className="my-4 space-y-2.5">
+                    {weakTypes.slice(0, 3).map((w) => (
+                      <div key={w.type} className="space-y-1">
+                        <div className="flex justify-between font-mono text-[11px]">
+                          <span className="uppercase text-slate-200">{w.type}</span>
+                          <span className="text-[#d4a574]">
+                            {w.accuracy}% ({w.total} Qs)
+                          </span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full bg-[#8f74c2]"
+                            style={{ width: `${Math.max(8, w.accuracy)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="ios-glass-soft my-4 rounded-2xl p-3.5 text-xs text-slate-300">
+                    Selesaikan 1 latihan Reading atau Listening untuk memetakan akurasi T/F/NG, Completion, & MCQ.
+                  </div>
+                )}
+
+                {mistakes[0] && (
+                  <p className="truncate text-[11px] text-slate-400">
+                    Latest trap:{' '}
+                    <span className="text-rose-300">{mistakes[0].original}</span> →{' '}
+                    <span className="text-[#8ed0a4]">{mistakes[0].correction}</span>
+                  </p>
+                )}
+              </section>
+
+              <section className="ios-glass flex flex-col justify-between rounded-[28px] p-5 md:col-span-6 xl:col-span-3">
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-white">Saved Vocabulary</h3>
+                    <span className="font-mono text-xs text-[#d4a574]">
+                      {vocab.length} words
+                    </span>
+                  </div>
+                  {vocab[0] ? (
+                    <div className="ios-glass-soft mt-3 space-y-1 rounded-2xl p-3.5">
+                      <p className="font-serif text-xl font-semibold text-[#f4f1ea]">
+                        {vocab[0].word}
+                      </p>
+                      <p className="text-xs text-slate-300">{vocab[0].meaning}</p>
+                      <p className="line-clamp-2 text-[11px] italic text-slate-400">
+                        “{vocab[0].example}”
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="ios-glass-soft mt-3 space-y-1 rounded-2xl p-3.5">
+                      <p className="font-serif text-xl font-semibold text-[#d4a574]">
+                        Architectural heritage
+                      </p>
+                      <p className="text-xs text-slate-300">
+                        Warisan arsitektur bersejarah (Band 8.0)
+                      </p>
+                      <p className="text-[11px] italic text-slate-400">
+                        “Preserving architectural heritage strengthens civic identity.”
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowNotebook(true)}
+                  className="mt-4 w-full rounded-2xl bg-white/10 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15"
+                >
+                  Open Notebook ({vocab.length + mistakes.length})
+                </button>
+              </section>
+            </div>
+          )}
+
+          {view === 'listening' && (
+            <ListeningModule
+              settings={settings}
+              mode={mode}
+              onDataChanged={refreshData}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+          )}
+          {view === 'reading' && (
+            <ReadingModule
+              settings={settings}
+              mode={mode}
+              onModeChange={handleToggleMode}
+              onDataChanged={refreshData}
+            />
+          )}
+          {view === 'writing' && (
+            <WritingModule
+              settings={settings}
+              mode={mode}
+              onModeChange={handleToggleMode}
+              onDataChanged={refreshData}
+            />
+          )}
+          {view === 'speaking' && (
+            <SpeakingModule
+              settings={settings}
+              mode={mode}
+              onDataChanged={refreshData}
+            />
+          )}
+          {view === 'mock' && (
+            <MockTestRunner
+              settings={settings}
+              mode={mode}
+              onModeChange={handleToggleMode}
+              onDataChanged={refreshData}
+              onExit={() => setView('home')}
+            />
+          )}
+        </main>
+      </div>
+
+      {showSettings && (
+        <SettingsModal
+          settings={settings}
+          mode={mode}
+          onModeChange={handleToggleMode}
+          onSave={(next) => setSettings(next)}
+          onClose={() => setShowSettings(false)}
+          onDataChanged={refreshData}
+          onOpenWizard={() => setShowWizard(true)}
+        />
+      )}
+
+      {showWizard && (
+        <SetupWizard
+          initialSettings={settings}
+          initialMode={mode}
+          onComplete={(nextSettings, nextMode) => {
+            setSettings(nextSettings);
+            setMode(nextMode);
+            refreshData();
+          }}
+          onClose={() => setShowWizard(false)}
+        />
+      )}
+
+      {showNotebook && (
+        <NotebookModal
+          vocab={vocab}
+          mistakes={mistakes}
+          onRefresh={refreshData}
+          onClose={() => setShowNotebook(false)}
+        />
+      )}
+
+      {selectedAttempt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-md sm:p-4">
+          <div className="ios-glass max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-3xl p-5 sm:p-6">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#d4a574]">
+                  {selectedAttempt.module} · {selectedAttempt.mode} · Band{' '}
+                  {selectedAttempt.band.toFixed(1)}
+                </p>
+                <h3 className="mt-0.5 font-serif text-2xl font-semibold text-white">
+                  {selectedAttempt.title}
+                </h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  {selectedAttempt.summary} ·{' '}
+                  {new Date(selectedAttempt.createdAt).toLocaleString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedAttempt(null)}
+                className="rounded-full bg-white/10 p-2 text-slate-300 hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="ios-glass-soft whitespace-pre-line rounded-2xl p-4 text-xs leading-relaxed text-slate-200 sm:text-sm">
+              {selectedAttempt.reviewText ||
+                'Ringkasan hasil latihan tersimpan. Kerjakan latihan baru untuk melihat detail koreksi di sini.'}
+            </div>
+          </div>
         </div>
-      </main>
+      )}
     </div>
   );
 }

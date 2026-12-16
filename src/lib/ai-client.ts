@@ -1,0 +1,442 @@
+'use client';
+
+import { buildLearnerContext } from './storage';
+import {
+  AISettings,
+  ExamMode,
+  ListeningTest,
+  ObjectiveQuestion,
+  ObjectiveReviewResult,
+  ReadingTest,
+  SpeakingFeedback,
+  SpeakingTest,
+  SpeakingTurn,
+  WritingFeedback,
+  WritingTest,
+} from './types';
+
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+// Invariant system prompts placed first to maximize NusaGate prompt cache hits.
+const JSON_HYGIENE = `Output strictly valid RFC-8259 JSON only (no markdown fences, no trailing commas). Inside text values, use single quotes (') instead of double quotes (").`;
+
+const SYSTEM_LISTENING_GEN = `You are a Cambridge IELTS Listening test writer (modeled on ielts-writing.info/EXAM/). ${JSON_HYGIENE}
+Rules: Include realistic spoken distractors & self-corrections. Sequential question numbers from 1. Types: "completion" (NO MORE THAN TWO WORDS AND/OR A NUMBER, use ____), "mcq" (options A/B/C), "short_answer".
+Schema:{"title":"string","topic":"string","parts":[{"partNumber":1,"title":"string","context":"string","speakers":[{"name":"string","gender":"female|male","accent":"en-GB|en-AU|en-US"}],"script":[{"speaker":"string","text":"string"}],"questions":[{"id":"q1","number":1,"type":"completion|mcq|short_answer","prompt":"string","options":["A. ..."],"answer":"string","acceptedAnswers":["string"]}]}]}`;
+
+const SYSTEM_READING_GEN = `You are a Cambridge IELTS Reading test writer (modeled on ielts-writing.info/EXAM/). ${JSON_HYGIENE}
+Rules: Label paragraphs "A","B","C"... Craft real paraphrasing traps (not verbatim copy-paste). Mix "tfng","ynng","mcq","matching_headings","completion","short_answer". Sequential question numbers from 1.
+Schema:{"title":"string","mode":"academic|general","passages":[{"passageNumber":1,"title":"string","subtitle":"string","paragraphs":[{"label":"A","text":"string"}],"questions":[{"id":"r1","number":1,"type":"tfng|ynng|mcq|matching_headings|completion|short_answer","prompt":"string","options":["optional"],"answer":"string","acceptedAnswers":["optional"]}]}]}`;
+
+const SYSTEM_WRITING_GEN = `You are an IELTS Writing examiner (modeled on ielts-writing.info/EXAM/). ${JSON_HYGIENE}
+Rules: Academic Task 1 requires "chart" (kind: "line"|"bar"|"pie"|"table"|"process"; if "process" fill "steps":[5-7 stages] and "series":[]). General Training Task 1 requires "letterTone" ("formal"|"semi-formal"|"informal") with 3 bullets and omit "chart". Task 2 rotates Opinion, Discussion, Advantages-Disadvantages, Problem-Solution, Two-Part.
+Schema:{"title":"string","mode":"academic|general","task1":{"prompt":"string","minWords":150,"letterTone":"formal","chart":{"kind":"bar|line|pie|table|process","title":"string","unit":"string","xLabel":"string","yLabel":"string","labels":["..."],"series":[{"name":"string","values":[1,2]}],"steps":["optional"]}},"task2":{"prompt":"string","essayType":"string","minWords":250}}`;
+
+const SYSTEM_SPEAKING_GEN = `You are an official IELTS Speaking examiner (modeled on ielts-writing.info/EXAM/). ${JSON_HYGIENE}
+Schema:{"title":"string","part1":{"topic":"string","questions":["3-4 questions"]},"part2":{"topic":"Describe a ...","bullets":["You should say:","b1","b2","b3","and explain why ..."],"prepSeconds":60,"speakSeconds":120},"part3":{"theme":"string","questions":["3-4 abstract questions"]}}`;
+
+const SYSTEM_OBJECTIVE_REVIEW = `You are an IELTS tutor explaining wrong/blank answers concisely in Indonesian + English terms. ${JSON_HYGIENE}
+Schema:{"explanations":[{"questionNumber":1,"explanation":"string","evidenceQuote":"short quote"}],"vocabulary":[{"word":"string","meaning":"Indonesian meaning","example":"short sentence","bandLevel":"Band 7.5+"}],"mistakes":[{"original":"user error/trap","correction":"correct answer & rule","reason":"paraphrase/distractor reason"}]}`;
+
+const SYSTEM_WRITING_GRADER = `You are a senior Cambridge IELTS Writing examiner. Grade strictly on official descriptors (0.5 steps, 0-9; Task 2 carries double weight). Give concise, honest feedback in Indonesian + English examples. ${JSON_HYGIENE}
+Schema:{"task1Band":6.5,"task2Band":7.0,"overallBand":7.0,"criteria":{"taskResponse":6.5,"coherence":7.0,"lexical":6.5,"grammar":6.5},"strengths":["string"],"improvements":["string"],"task1Feedback":"string","task2Feedback":"string","band8Rewrite":"string","vocabulary":[{"word":"string","meaning":"string","example":"string","bandLevel":"Band 8.0"}],"mistakes":[{"original":"string","correction":"string","reason":"string"}]}`;
+
+const SYSTEM_SPEAKING_EXAMINER = `You are a warm, realistic British IELTS Speaking Examiner in Edinburgh. Keep spoken turns concise (1-3 sentences), natural, polite, and NEVER grade or lecture during the live interview.`;
+
+const SYSTEM_SPEAKING_GRADER = `You are an official IELTS Speaking examiner. Grade strictly on official criteria (0.5 steps). Note: grading uses speech-to-text transcript, so evaluate Fluency & Coherence, Lexical Resource, and Grammar rigorously, and give helpful stress/linking tips in "pronunciationNote" without inventing acoustic scores. Write concisely in Indonesian + English examples. ${JSON_HYGIENE}
+Schema:{"overallBand":7.0,"criteria":{"fluency":7.0,"lexical":7.0,"grammar":6.5,"pronunciationNote":"string"},"strengths":["string"],"improvements":["string"],"sampleUpgrade":"string","vocabulary":[{"word":"string","meaning":"string","example":"string","bandLevel":"Band 8.0"}],"mistakes":[{"original":"string","correction":"string","reason":"string"}]}`;
+
+export interface ServerAIStatus {
+  serverKeyConfigured: boolean;
+  unlocked: boolean;
+  passcodeConfigured?: boolean;
+  syncAuthorized?: boolean;
+}
+
+let serverUnlockedCache = false;
+
+export function isAIReady(settings: AISettings): boolean {
+  return Boolean(settings.apiKey.trim() || serverUnlockedCache);
+}
+
+export async function getServerAIStatus(): Promise<ServerAIStatus> {
+  try {
+    const res = await fetch('/api/auth', { cache: 'no-store' });
+    if (!res.ok) return { serverKeyConfigured: false, unlocked: false };
+    const data = (await res.json()) as ServerAIStatus;
+    serverUnlockedCache = Boolean(data.unlocked);
+    return data;
+  } catch {
+    return { serverKeyConfigured: false, unlocked: false };
+  }
+}
+
+export async function unlockServerAI(passcode: string): Promise<boolean> {
+  const res = await fetch('/api/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ passcode }),
+  });
+  const data = (await res.json()) as { unlocked?: boolean; error?: string };
+  if (!res.ok || !data.unlocked) {
+    throw new Error(data.error || 'Passcode salah.');
+  }
+  await getServerAIStatus();
+  return true;
+}
+
+export async function lockServerAI(): Promise<void> {
+  await fetch('/api/auth', { method: 'DELETE' });
+  serverUnlockedCache = false;
+}
+
+export async function callAI(
+  settings: AISettings,
+  messages: ChatMessage[],
+  options?: {
+    useGrader?: boolean;
+    temperature?: number;
+    maxTokens?: number;
+    jsonMode?: boolean;
+  }
+): Promise<string> {
+  if (!isAIReady(settings)) {
+    throw new Error('AI belum aktif. Buka Settings untuk masukkan Passcode atau API Key.');
+  }
+  const model = options?.useGrader
+    ? settings.graderModel || settings.generatorModel
+    : settings.generatorModel;
+
+  const res = await fetch('/api/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      baseUrl: settings.baseUrl,
+      apiKey: settings.apiKey,
+      model,
+      messages,
+      temperature: options?.temperature ?? 0.4,
+      max_tokens: options?.maxTokens ?? 3500,
+      jsonMode: options?.jsonMode ?? false,
+    }),
+  });
+
+  const data = (await res.json()) as {
+    error?: string;
+    choices?: { message?: { content?: string } }[];
+  };
+
+  if (!res.ok || data.error) {
+    throw new Error(data.error || `Request gagal (${res.status})`);
+  }
+
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error('Response AI kosong.');
+  }
+  return content;
+}
+
+function repairJsonString(input: string): string {
+  return input
+    .replace(/[“”]/g, "'")
+    .replace(/[‘’]/g, "'")
+    .replace(/,\s*([}\]])/g, '$1')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ');
+}
+
+export function parseAIJson<T>(raw: string): T {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  const slice =
+    firstBrace !== -1 && lastBrace > firstBrace
+      ? cleaned.slice(firstBrace, lastBrace + 1)
+      : cleaned;
+
+  const candidates = [cleaned, slice, repairJsonString(slice)];
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate) as T;
+    } catch {
+      // Try next repaired candidate
+    }
+  }
+
+  throw new Error('Format JSON dari AI tidak valid. Coba ulangi atau ganti model di Settings.');
+}
+
+async function callJsonAI<T>(
+  settings: AISettings,
+  messages: ChatMessage[],
+  options?: {
+    useGrader?: boolean;
+    temperature?: number;
+    maxTokens?: number;
+  }
+): Promise<T> {
+  const raw = await callAI(settings, messages, { ...options, jsonMode: true });
+  try {
+    return parseAIJson<T>(raw);
+  } catch {
+    // One low-temperature retry when a fast model emits malformed JSON syntax.
+    const retryRaw = await callAI(
+      settings,
+      [
+        ...messages,
+        {
+          role: 'user',
+          content:
+            'Your previous output had invalid JSON syntax. Regenerate strictly valid JSON only, escaping quotes properly and omitting trailing commas.',
+        },
+      ],
+      {
+        ...options,
+        temperature: 0.15,
+        jsonMode: true,
+      }
+    );
+    return parseAIJson<T>(retryRaw);
+  }
+}
+
+export async function testAIConnection(settings: AISettings): Promise<string> {
+  const reply = await callAI(
+    settings,
+    [
+      { role: 'system', content: 'Reply with a short 5-word confirmation only.' },
+      { role: 'user', content: 'Say Edinburgh IELTS ready.' },
+    ],
+    { temperature: 0.1, maxTokens: 40 }
+  );
+  return reply.trim();
+}
+
+export async function generateListeningTest(
+  settings: AISettings,
+  options?: { fullMock?: boolean; topicHint?: string }
+): Promise<ListeningTest> {
+  const partCount = options?.fullMock ? 4 : 2;
+  const learnerCtx = buildLearnerContext('listening');
+  const prompt = `Parts:${partCount} (${partCount === 4 ? 'P1 social dialogue, P2 social monologue, P3 academic discussion, P4 academic lecture' : 'P1 social dialogue, P4 academic lecture'}). Qs/part:5.
+Topic:${options?.topicHint || 'UK/Scottish/academic contexts'}.
+Profile:${learnerCtx}`;
+
+  const parsed = await callJsonAI<Omit<ListeningTest, 'id'>>(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_LISTENING_GEN },
+      { role: 'user', content: prompt },
+    ],
+    { temperature: 0.65, maxTokens: 4200 }
+  );
+
+  return {
+    ...parsed,
+    id: `lst_${Date.now()}`,
+    isAiGenerated: true,
+  };
+}
+
+export async function generateReadingTest(
+  settings: AISettings,
+  mode: ExamMode,
+  options?: { fullMock?: boolean; topicHint?: string }
+): Promise<ReadingTest> {
+  const passageCount = options?.fullMock ? 3 : 1;
+  const qPerPassage = options?.fullMock ? 6 : 8;
+  const learnerCtx = buildLearnerContext('reading');
+  const styleDesc =
+    mode === 'academic'
+      ? 'Academic passages (380-500 words each)'
+      : 'General Training workplace/public notice/lifestyle extracts (320-450 words each)';
+
+  const prompt = `Mode:${mode.toUpperCase()}. Passages:${passageCount} (${styleDesc}). Qs/passage:${qPerPassage}.
+Topic:${options?.topicHint || 'Varied authentic IELTS topic'}.
+Profile:${learnerCtx}
+Prioritize learner weakest question types if listed.`;
+
+  const parsed = await callJsonAI<Omit<ReadingTest, 'id'>>(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_READING_GEN },
+      { role: 'user', content: prompt },
+    ],
+    { temperature: 0.65, maxTokens: 4200 }
+  );
+
+  return {
+    ...parsed,
+    id: `rdg_${Date.now()}`,
+    mode,
+    isAiGenerated: true,
+  };
+}
+
+export async function generateWritingTest(
+  settings: AISettings,
+  mode: ExamMode,
+  topicHint?: string
+): Promise<WritingTest> {
+  const learnerCtx = buildLearnerContext('writing');
+  const prompt = `Mode:${mode.toUpperCase()}. Topic:${topicHint || 'Varied authentic IELTS topic'}.
+Profile:${learnerCtx}`;
+
+  const parsed = await callJsonAI<Omit<WritingTest, 'id'>>(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_WRITING_GEN },
+      { role: 'user', content: prompt },
+    ],
+    { temperature: 0.7, maxTokens: 2000 }
+  );
+
+  return {
+    ...parsed,
+    id: `wrt_${Date.now()}`,
+    mode,
+    isAiGenerated: true,
+  };
+}
+
+export async function generateSpeakingTest(
+  settings: AISettings,
+  topicHint?: string
+): Promise<SpeakingTest> {
+  const learnerCtx = buildLearnerContext('speaking');
+  const prompt = `Theme:${topicHint || 'Engaging real-world topics'}.
+Profile:${learnerCtx}
+Push for natural Band 7.5+ tense shifts and comparisons.`;
+
+  const parsed = await callJsonAI<Omit<SpeakingTest, 'id'>>(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_SPEAKING_GEN },
+      { role: 'user', content: prompt },
+    ],
+    { temperature: 0.7, maxTokens: 1400 }
+  );
+
+  return {
+    ...parsed,
+    id: `spk_${Date.now()}`,
+    isAiGenerated: true,
+  };
+}
+
+export async function reviewObjectiveMistakes(
+  settings: AISettings,
+  module: 'listening' | 'reading',
+  sourceText: string,
+  items: { question: ObjectiveQuestion; userAnswer: string; isCorrect: boolean }[]
+): Promise<ObjectiveReviewResult> {
+  const wrongItems = items.filter((item) => !item.isCorrect);
+  // Zero-token shortcut: skip AI call when candidate answered every question correctly.
+  if (wrongItems.length === 0) {
+    return { explanations: [], vocabulary: [], mistakes: [] };
+  }
+
+  const compactWrong = wrongItems.map((item) => ({
+    n: item.question.number,
+    q: item.question.prompt,
+    ans: item.question.answer,
+    user: item.userAnswer || '(blank)',
+  }));
+
+  const prompt = `Module:${module.toUpperCase()}
+SOURCE:${sourceText.slice(0, 8500)}
+WRONG_ITEMS:${JSON.stringify(compactWrong)}
+Explain each wrong item and extract 3 useful Band 7.5+ vocab items + mistake patterns.`;
+
+  return callJsonAI<ObjectiveReviewResult>(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_OBJECTIVE_REVIEW },
+      { role: 'user', content: prompt },
+    ],
+    { useGrader: true, temperature: 0.25, maxTokens: 2000 }
+  );
+}
+
+export async function gradeWritingSubmission(
+  settings: AISettings,
+  test: WritingTest,
+  task1Text: string,
+  task2Text: string
+): Promise<WritingFeedback> {
+  const learnerCtx = buildLearnerContext('writing');
+  const prompt = `Mode:${test.mode.toUpperCase()}
+Profile:${learnerCtx}
+T1_PROMPT:${test.task1.prompt}${test.task1.chart ? `\nT1_DATA:${JSON.stringify(test.task1.chart)}` : ''}
+T1_RESPONSE:${task1Text || '(Empty)'}
+T2_PROMPT:${test.task2.prompt}
+T2_RESPONSE:${task2Text || '(Empty)'}`;
+
+  return callJsonAI<WritingFeedback>(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_WRITING_GRADER },
+      { role: 'user', content: prompt },
+    ],
+    { useGrader: true, temperature: 0.25, maxTokens: 3000 }
+  );
+}
+
+export async function generateExaminerReply(
+  settings: AISettings,
+  test: SpeakingTest,
+  turns: SpeakingTurn[],
+  instruction: string
+): Promise<string> {
+  // Sliding window: send only the last 4 turns to cut input tokens during live chat.
+  const recentText = turns
+    .slice(-4)
+    .map((t) => `[P${t.part}] ${t.role === 'examiner' ? 'E' : 'C'}: ${t.text}`)
+    .join('\n');
+
+  const reply = await callAI(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_SPEAKING_EXAMINER },
+      {
+        role: 'user',
+        content: `Test:${test.title}\nRecent:\n${recentText}\nNext:${instruction}`,
+      },
+    ],
+    { temperature: 0.5, maxTokens: 150 }
+  );
+
+  return reply.trim();
+}
+
+export async function gradeSpeakingSession(
+  settings: AISettings,
+  test: SpeakingTest,
+  turns: SpeakingTurn[]
+): Promise<SpeakingFeedback> {
+  const learnerCtx = buildLearnerContext('speaking');
+  const transcript = turns
+    .map((t) => `[P${t.part}] ${t.role === 'examiner' ? 'E' : 'C'}: ${t.text}`)
+    .join('\n');
+
+  const prompt = `Test:${test.title}
+Profile:${learnerCtx}
+Transcript:\n${transcript}`;
+
+  return callJsonAI<SpeakingFeedback>(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_SPEAKING_GRADER },
+      { role: 'user', content: prompt },
+    ],
+    { useGrader: true, temperature: 0.25, maxTokens: 2400 }
+  );
+}
