@@ -5,6 +5,7 @@ import {
 } from '@/lib/server-auth';
 
 interface ProxyPayload {
+  action?: 'chat' | 'models';
   baseUrl?: string;
   apiKey?: string;
   model?: string;
@@ -17,10 +18,11 @@ interface ProxyPayload {
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as ProxyPayload;
+    const isModelsAction = body.action === 'models';
     const model = (body.model || '').trim();
     const messages = body.messages;
 
-    if (!model || !Array.isArray(messages) || messages.length === 0 || messages.length > 40) {
+    if (!isModelsAction && (!model || !Array.isArray(messages) || messages.length === 0 || messages.length > 40)) {
       return Response.json(
         { error: 'Model dan messages (1–40 item) wajib valid.' },
         { status: 400 }
@@ -51,9 +53,59 @@ export async function POST(request: Request) {
       );
     }
 
-    const validated = validateUpstreamUrl(rawBaseUrl);
+    const validated = validateUpstreamUrl(
+      rawBaseUrl,
+      isModelsAction ? '/models' : '/chat/completions'
+    );
     if (!validated.ok) {
       return Response.json({ error: validated.error }, { status: 400 });
+    }
+
+    if (isModelsAction) {
+      const upstream = await fetch(validated.endpoint, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: AbortSignal.timeout(15000),
+      });
+      const text = await upstream.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        return Response.json(
+          { error: `Upstream /models non-JSON (${upstream.status})` },
+          { status: upstream.status || 502 }
+        );
+      }
+      if (!upstream.ok) {
+        const errObj = (parsed as { error?: { message?: string }; message?: string }) || {};
+        return Response.json(
+          { error: errObj.error?.message || errObj.message || `API Error ${upstream.status}` },
+          { status: upstream.status }
+        );
+      }
+      const rawList = Array.isArray(parsed)
+        ? parsed
+        : (parsed as { data?: unknown[]; models?: unknown[] }).data ??
+          (parsed as { models?: unknown[] }).models ??
+          [];
+      const models = Array.from(
+        new Set(
+          rawList
+            .map((item) =>
+              typeof item === 'string'
+                ? item.trim()
+                : typeof (item as { id?: unknown })?.id === 'string'
+                  ? ((item as { id: string }).id).trim()
+                  : ''
+            )
+            .filter(Boolean)
+        )
+      ).sort((a, b) => a.localeCompare(b));
+
+      return Response.json({ models });
     }
 
     const clampedMaxTokens = Math.min(4500, Math.max(16, Number(body.max_tokens ?? 3500)));

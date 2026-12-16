@@ -208,6 +208,26 @@ async function callJsonAI<T>(
   }
 }
 
+export async function fetchAvailableModels(settings: AISettings): Promise<string[]> {
+  if (!isAIReady(settings)) {
+    throw new Error('AI belum aktif. Isi Base URL & API Key atau unlock Passcode.');
+  }
+  const res = await fetch('/api/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'models',
+      baseUrl: settings.baseUrl,
+      apiKey: settings.apiKey,
+    }),
+  });
+  const data = (await res.json()) as { models?: string[]; error?: string };
+  if (!res.ok || data.error) {
+    throw new Error(data.error || `Gagal mengambil daftar model (${res.status})`);
+  }
+  return Array.isArray(data.models) ? data.models : [];
+}
+
 export async function testAIConnection(settings: AISettings): Promise<string> {
   const reply = await callAI(
     settings,
@@ -218,6 +238,50 @@ export async function testAIConnection(settings: AISettings): Promise<string> {
     { temperature: 0.1, maxTokens: 40 }
   );
   return reply.trim();
+}
+
+export async function testAndFetchModels(settings: AISettings): Promise<{
+  reply: string;
+  models: string[];
+  suggestedGenerator: string;
+  suggestedGrader: string;
+}> {
+  let models: string[] = [];
+  let modelFetchErr: Error | null = null;
+  try {
+    models = await fetchAvailableModels(settings);
+  } catch (err) {
+    modelFetchErr = err instanceof Error ? err : null;
+  }
+
+  const chatModels = models.filter(
+    (id) => !/embed|whisper|tts|dall-e|moderation|rerank|realtime|audio/i.test(id)
+  );
+  const pool = chatModels.length > 0 ? chatModels : models;
+
+  const suggestedGenerator =
+    pool.length > 0 && !pool.includes(settings.generatorModel)
+      ? pool[0]
+      : settings.generatorModel;
+  const suggestedGrader =
+    pool.length > 0 && !pool.includes(settings.graderModel)
+      ? pool[0]
+      : settings.graderModel;
+
+  try {
+    const reply = await testAIConnection({
+      ...settings,
+      generatorModel: suggestedGenerator,
+    });
+    return { reply, models, suggestedGenerator, suggestedGrader };
+  } catch (err) {
+    if (models.length > 0) {
+      throw new Error(
+        `${models.length} model ditemukan, tapi tes chat gagal: ${err instanceof Error ? err.message : 'Error'}`
+      );
+    }
+    throw modelFetchErr ?? err;
+  }
 }
 
 export async function generateListeningTest(

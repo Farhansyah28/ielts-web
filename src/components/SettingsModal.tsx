@@ -5,7 +5,7 @@ import {
   getServerAIStatus,
   lockServerAI,
   ServerAIStatus,
-  testAIConnection,
+  testAndFetchModels,
   unlockServerAI,
 } from '@/lib/ai-client';
 import {
@@ -50,6 +50,7 @@ export function SettingsModal({
   });
   const [passcode, setPasscode] = useState('');
   const [unlocking, setUnlocking] = useState(false);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
 
   useEffect(() => {
     getServerAIStatus().then(setServerStatus);
@@ -98,8 +99,22 @@ export function SettingsModal({
     setTesting(true);
     setTestResult(null);
     try {
-      const reply = await testAIConnection(form);
-      setTestResult({ ok: true, msg: `Connected: "${reply}"` });
+      const res = await testAndFetchModels(form);
+      if (res.models.length > 0) {
+        setAvailableModels(res.models);
+        setForm((prev) => ({
+          ...prev,
+          generatorModel: res.suggestedGenerator,
+          graderModel: res.suggestedGrader,
+        }));
+      }
+      setTestResult({
+        ok: true,
+        msg:
+          res.models.length > 0
+            ? `Connected (${res.models.length} model tersedia): "${res.reply}"`
+            : `Connected: "${res.reply}"`,
+      });
     } catch (err) {
       setTestResult({
         ok: false,
@@ -272,36 +287,58 @@ export function SettingsModal({
           </label>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1">
-              <span className="text-xs text-slate-300">
-                Generator & Speaking Model (Cepat/Murah)
-              </span>
-              <input
-                list="nusagate-models"
-                value={form.generatorModel}
-                onChange={(e) => setForm({ ...form, generatorModel: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#d4a373]"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs text-slate-300">
-                Writing & Review Grader Model
-              </span>
-              <input
-                list="nusagate-models"
-                value={form.graderModel}
-                onChange={(e) => setForm({ ...form, graderModel: e.target.value })}
-                className="w-full rounded-xl border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#d4a373]"
-              />
-            </label>
+            {(
+              [
+                {
+                  field: 'generatorModel' as const,
+                  label: 'Generator & Speaking Model (Cepat/Murah)',
+                },
+                {
+                  field: 'graderModel' as const,
+                  label: 'Writing & Review Grader Model',
+                },
+              ]
+            ).map(({ field, label }) => (
+              <label key={field} className="block space-y-1">
+                <span className="text-xs text-slate-300">{label}</span>
+                {availableModels.length > 0 && (
+                  <select
+                    value={availableModels.includes(form[field]) ? form[field] : ''}
+                    onChange={(e) => {
+                      if (e.target.value) setForm({ ...form, [field]: e.target.value });
+                    }}
+                    className="w-full rounded-xl border border-[#d4a373]/40 bg-[#161d27] px-3 py-2 font-mono text-xs text-white outline-none"
+                  >
+                    <option value="">-- Pilih dari {availableModels.length} model --</option>
+                    {availableModels.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input
+                  list="provider-models"
+                  value={form[field]}
+                  onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                  className="w-full rounded-xl border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#d4a373]"
+                />
+              </label>
+            ))}
           </div>
 
-          <datalist id="nusagate-models">
-            {NUSAGATE_MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label} — {m.hint}
-              </option>
-            ))}
+          <datalist id="provider-models">
+            {availableModels.length > 0
+              ? availableModels.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))
+              : NUSAGATE_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} — {m.hint}
+                  </option>
+                ))}
           </datalist>
 
           <div className="ios-glass-soft rounded-2xl p-3 text-[11px] text-slate-300">
@@ -404,7 +441,7 @@ export function SettingsModal({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-medium text-white hover:bg-white/20"
               >
                 {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Test AI
+                Test & Muat Model
               </button>
               <button
                 type="button"

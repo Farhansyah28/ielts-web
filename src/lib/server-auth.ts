@@ -132,7 +132,10 @@ function isPrivateIp(host: string): boolean {
   return false;
 }
 
-export function validateUpstreamUrl(rawBaseUrl: string): {
+export function validateUpstreamUrl(
+  rawBaseUrl: string,
+  suffix: '/chat/completions' | '/models' = '/chat/completions'
+): {
   ok: true;
   endpoint: string;
 } | {
@@ -174,9 +177,10 @@ export function validateUpstreamUrl(rawBaseUrl: string): {
     return { ok: false, error: 'Protocol Base URL harus http atau https.' };
   }
 
-  const cleanBase = rawBaseUrl.trim().replace(/\/+$/, '');
-  const endpoint = cleanBase.endsWith('/chat/completions')
-    ? cleanBase
-    : `${cleanBase}/chat/completions`;
+  const cleanBase = rawBaseUrl
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/chat\/completions$/i, '');
+  const endpoint = `${cleanBase}${suffix}`;
   return { ok: true, endpoint };
 }
