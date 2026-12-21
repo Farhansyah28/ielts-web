@@ -31,8 +31,12 @@ import {
 } from '@/lib/types';
 import {
   ArrowLeft,
+  ArrowRight,
+  Check,
   Headphones,
+  Loader2,
   Play,
+  Sparkles,
   Square,
   Volume2,
 } from 'lucide-react';
@@ -74,11 +78,14 @@ export function ListeningModule({
   const [topicHint, setTopicHint] = useState('');
   const [loadingGen, setLoadingGen] = useState(false);
   const [loadingReview, setLoadingReview] = useState(false);
+  const [aiExplained, setAiExplained] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(settings.speakingSpeed || 1);
   const [aiExplanations, setAiExplanations] = useState<Record<number, ObjectiveExplanation>>({});
   const [errorMsg, setErrorMsg] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(fullMock ? 30 * 60 : 15 * 60);
 
   const stopQueueRef = useRef<(() => void) | null>(null);
+  const questionsTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -114,25 +121,25 @@ export function ListeningModule({
     return { correct, total: allQuestions.length, band };
   }, [allQuestions, answers, mode]);
 
-  const handlePlayPart = (partIdx: number) => {
+  const handlePlayPart = (partIdx: number, startLine = 0) => {
     unlockSpeech();
     const part = test.parts[partIdx];
     if (!part) return;
-    if (examStrictPlayOnce && playedParts[partIdx]) return;
+    if (startLine === 0 && examStrictPlayOnce && playedParts[partIdx] && !submitted) return;
 
     stopQueueRef.current?.();
     setPlayingPart(partIdx);
     setPlayedParts((prev) => ({ ...prev, [partIdx]: true }));
 
     const speakerMap = new Map(part.speakers.map((s) => [s.name, s]));
-    const items = part.script.map((line, lineIdx) => {
+    const items = part.script.slice(startLine).map((line, offset) => {
       const sp = speakerMap.get(line.speaker);
       return {
         text: line.text,
         accent: sp?.accent || settings.preferredAccent,
         gender: sp?.gender || 'female',
-        rate: settings.speakingSpeed,
-        onStart: () => setActiveLineIdx(lineIdx),
+        rate: playbackSpeed,
+        onStart: () => setActiveLineIdx(startLine + offset),
       };
     });
 
@@ -155,6 +162,15 @@ export function ListeningModule({
     setActiveLineIdx(null);
   };
 
+  const switchPart = (idx: number) => {
+    if (idx === activePartIdx) return;
+    handleStopAudio();
+    setActivePartIdx(idx);
+    window.requestAnimationFrame(() => {
+      questionsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
   const handleGenerate = async () => {
     setErrorMsg('');
     setLoadingGen(true);
@@ -171,6 +187,7 @@ export function ListeningModule({
       setSubmitted(false);
       setPlayedParts({});
       setShowTranscript(false);
+      setAiExplained(false);
       setAiExplanations({});
       setSecondsLeft(fullMock ? 30 * 60 : 15 * 60);
       setInLobby(false);
@@ -181,58 +198,23 @@ export function ListeningModule({
     }
   };
 
+  const totalAnswered = useMemo(
+    () => allQuestions.filter((q) => Boolean((answers[q.id] || '').trim())).length,
+    [allQuestions, answers]
+  );
+
   const handleSubmit = async () => {
     if (loadingReview || submitted) return;
-    handleStopAudio();
-
-    const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+    const unanswered = allQuestions.length - totalAnswered;
     if (
-      test.isAiGenerated &&
-      isAIReady(settings) &&
-      isOnline &&
-      scoreInfo.correct < scoreInfo.total
+      !fullMock &&
+      unanswered > 0 &&
+      !window.confirm(`Masih ada ${unanswered} soal belum dijawab. Tetap periksa sekarang?`)
     ) {
-      setLoadingReview(true);
-      try {
-        const scriptDump = test.parts
-          .map(
-            (p) =>
-              `=== ${p.title} ===\n` +
-              p.script.map((l) => `${l.speaker}: ${l.text}`).join('\n')
-          )
-          .join('\n\n');
-        const review = await reviewObjectiveMistakes(
-          settings,
-          'listening',
-          scriptDump,
-          allQuestions.map((q) => ({
-            question: q,
-            userAnswer: answers[q.id] || '',
-            isCorrect: isObjectiveAnswerCorrect(q, answers[q.id]),
-          }))
-        );
-        const map: Record<number, ObjectiveExplanation> = {};
-        for (const exp of review.explanations || []) {
-          map[exp.questionNumber] = exp;
-        }
-        setAiExplanations(map);
-
-        if (review.vocabulary?.length) {
-          addVocabEntries(
-            review.vocabulary.map((v) => ({ ...v, sourceModule: 'listening' }))
-          );
-        }
-        if (review.mistakes?.length) {
-          addMistakeEntries(
-            review.mistakes.map((m) => ({ ...m, sourceModule: 'listening' }))
-          );
-        }
-      } catch {
-        // Objective scoring still applies if AI request fails
-      } finally {
-        setLoadingReview(false);
-      }
+      return;
     }
+    handleStopAudio();
+    setErrorMsg('');
 
     recordQuestionStats(
       allQuestions.map((q) => ({
@@ -268,6 +250,57 @@ export function ListeningModule({
 
     if (onMockComplete) {
       onMockComplete(scoreInfo.band, summary);
+    }
+  };
+
+  const handleExplainWithAI = async () => {
+    if (loadingReview || aiExplained) return;
+    if (!isAIReady(settings)) {
+      setErrorMsg('AI belum aktif. Buka Settings untuk masukkan Passcode atau API Key.');
+      return;
+    }
+    setErrorMsg('');
+    setLoadingReview(true);
+    try {
+      const scriptDump = test.parts
+        .map(
+          (p) =>
+            `=== ${p.title} ===\n` +
+            p.script.map((l) => `${l.speaker}: ${l.text}`).join('\n')
+        )
+        .join('\n\n');
+      const review = await reviewObjectiveMistakes(
+        settings,
+        'listening',
+        scriptDump,
+        allQuestions.map((q) => ({
+          question: q,
+          userAnswer: answers[q.id] || '',
+          isCorrect: isObjectiveAnswerCorrect(q, answers[q.id]),
+        }))
+      );
+      const map: Record<number, ObjectiveExplanation> = {};
+      for (const exp of review.explanations || []) {
+        map[exp.questionNumber] = exp;
+      }
+      setAiExplanations(map);
+
+      if (review.vocabulary?.length) {
+        addVocabEntries(
+          review.vocabulary.map((v) => ({ ...v, sourceModule: 'listening' }))
+        );
+      }
+      if (review.mistakes?.length) {
+        addMistakeEntries(
+          review.mistakes.map((m) => ({ ...m, sourceModule: 'listening' }))
+        );
+      }
+      setAiExplained(true);
+      onDataChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat penjelasan AI.');
+    } finally {
+      setLoadingReview(false);
     }
   };
 
@@ -316,6 +349,7 @@ export function ListeningModule({
           setSubmitted(false);
           setPlayedParts({});
           setShowTranscript(false);
+          setAiExplained(false);
           setAiExplanations({});
           setSecondsLeft(15 * 60);
           setInLobby(false);
@@ -406,26 +440,42 @@ export function ListeningModule({
       </div>
 
       {/* Part Switcher */}
-      <div className="flex flex-wrap gap-2">
-        {test.parts.map((part, idx) => (
-          <button
-            key={part.partNumber}
-            type="button"
-            onClick={() => setActivePartIdx(idx)}
-            className={`rounded-2xl px-4 py-2 text-xs font-semibold transition ${
-              idx === activePartIdx
-                ? 'bg-white text-[#0d1117]'
-                : 'ios-glass-soft text-slate-300 hover:bg-white/10'
-            }`}
-          >
-            Part {part.partNumber} ({part.questions.length} Qs)
-          </button>
-        ))}
+      <div ref={questionsTopRef} className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {test.parts.map((part, idx) => {
+            const answeredCount = part.questions.filter((q) =>
+              Boolean((answers[q.id] || '').trim())
+            ).length;
+            const allDone = answeredCount === part.questions.length;
+            const isActive = idx === activePartIdx;
+            return (
+              <button
+                key={part.partNumber}
+                type="button"
+                onClick={() => switchPart(idx)}
+                className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-2 text-xs font-semibold transition ${
+                  isActive
+                    ? 'bg-[#88b4e6] text-[#0d1117]'
+                    : 'ios-glass-soft text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {allDone && <Check className="h-3.5 w-3.5" />}
+                <span>
+                  Part {part.partNumber} · {answeredCount}/{part.questions.length}
+                </span>
+                {playedParts[idx] && <Volume2 className="h-3 w-3 opacity-75" />}
+              </button>
+            );
+          })}
+        </div>
+        <span className="font-mono text-[11px] text-slate-400">
+          Step {activePartIdx + 1}/{test.parts.length} · Total {totalAnswered}/{allQuestions.length} dijawab
+        </span>
       </div>
 
       {/* Audio Deck + Questions */}
       <div className="grid gap-4 lg:grid-cols-12">
-        <div className="ios-glass rounded-3xl p-5 lg:col-span-5">
+        <div className="ios-glass rounded-3xl p-5 lg:sticky lg:top-6 lg:col-span-5 lg:self-start">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="rounded-full bg-[#9d7ce0]/20 px-3 py-1 text-xs font-medium text-[#cbb6f8]">
               {currentPart.title}
@@ -473,9 +523,29 @@ export function ListeningModule({
                   : 'Safari-safe TTS'}
               </div>
             </div>
-            <p className="mt-2.5 text-[11px] text-slate-400">
-              Tip: Klik tombol Play langsung untuk mengaktifkan suara di Safari iPhone/iPad.
-            </p>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-400">Speed:</span>
+                {[0.85, 1, 1.15].map((spd) => (
+                  <button
+                    key={spd}
+                    type="button"
+                    onClick={() => setPlaybackSpeed(spd)}
+                    className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-medium transition ${
+                      Math.abs(playbackSpeed - spd) < 0.03
+                        ? 'bg-[#88b4e6] text-[#0d1117]'
+                        : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Tap Play untuk aktifkan audio di Safari.
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center justify-between">
@@ -494,29 +564,40 @@ export function ListeningModule({
           </div>
 
           {showTranscript && (
-            <div className="mt-3 max-h-72 space-y-2 overflow-y-auto rounded-2xl border border-white/10 bg-black/30 p-3 text-xs leading-relaxed">
-              {currentPart.script.map((line, idx) => (
-                <p
-                  key={idx}
-                  className={`rounded-lg px-2 py-1 transition ${
-                    playingPart === activePartIdx && activeLineIdx === idx
-                      ? 'bg-[#d4a373]/20 text-white'
-                      : 'text-slate-300'
-                  }`}
-                >
-                  <span className="font-semibold text-[#d4a373]">{line.speaker}: </span>
-                  {line.text}
-                </p>
-              ))}
+            <div className="mt-3 max-h-72 space-y-1.5 overflow-y-auto rounded-2xl border border-white/10 bg-black/30 p-3 text-xs leading-relaxed">
+              {currentPart.script.map((line, idx) => {
+                const canJumpLine = !examStrictPlayOnce || submitted;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={!canJumpLine}
+                    onClick={() => canJumpLine && handlePlayPart(activePartIdx, idx)}
+                    className={`block w-full rounded-lg px-2 py-1 text-left transition ${
+                      playingPart === activePartIdx && activeLineIdx === idx
+                        ? 'bg-[#d4a373]/20 text-white'
+                        : 'text-slate-300'
+                    } ${canJumpLine ? 'hover:bg-white/10' : 'cursor-default'}`}
+                  >
+                    <span className="font-semibold text-[#d4a373]">{line.speaker}: </span>
+                    {line.text}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
 
         <div className="ios-glass rounded-3xl p-5 lg:col-span-7">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-white">
               Questions (Part {currentPart.partNumber})
             </h3>
+            {submitted && (
+              <span className="rounded-full bg-[#68a37d]/20 px-3 py-1 font-mono text-xs font-semibold text-[#9ae6b4]">
+                Band {scoreInfo.band.toFixed(1)} · {scoreInfo.correct}/{scoreInfo.total}
+              </span>
+            )}
           </div>
 
           <ObjectiveQuestions
@@ -527,21 +608,63 @@ export function ListeningModule({
             aiExplanations={aiExplanations}
           />
 
-          {!submitted && (
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                disabled={loadingReview}
-                onClick={handleSubmit}
-                className="rounded-2xl bg-[#d4a373] px-5 py-2.5 text-xs font-semibold text-[#0d1117] transition hover:brightness-110 disabled:opacity-60 sm:text-sm"
-              >
-                {loadingReview
-                  ? 'Analyzing...'
-                  : fullMock
-                    ? 'Submit Listening & Next Section'
-                    : 'Check & Explain Answers'}
-              </button>
+          {!submitted ? (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+              {activePartIdx < test.parts.length - 1 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSubmit}
+                    className="rounded-2xl border border-white/15 px-4 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10"
+                  >
+                    Check Answers Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchPart(activePartIdx + 1)}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-[#88b4e6] px-5 py-2.5 text-xs font-semibold text-[#0d1117] transition hover:brightness-110 sm:text-sm"
+                  >
+                    Lanjut ke Part {test.parts[activePartIdx + 1].partNumber}
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </>
+              ) : (
+                <div className="ml-auto">
+                  <button
+                    type="button"
+                    onClick={handleSubmit}
+                    className="rounded-2xl bg-[#d4a373] px-5 py-2.5 text-xs font-semibold text-[#0d1117] transition hover:brightness-110 sm:text-sm"
+                  >
+                    {fullMock ? 'Submit Listening & Next Section' : 'Check Answers (Instant)'}
+                  </button>
+                </div>
+              )}
             </div>
+          ) : (
+            !fullMock &&
+            scoreInfo.correct < scoreInfo.total &&
+            !aiExplained && (
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
+                <span className="text-[11px] text-slate-400">
+                  Model: {settings.graderModel || settings.generatorModel}
+                </span>
+                <button
+                  type="button"
+                  disabled={loadingReview}
+                  onClick={handleExplainWithAI}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[#8f74c2]/45 bg-[#8f74c2]/15 px-4 py-2 text-xs font-semibold text-[#b59ce6] transition hover:bg-[#8f74c2]/25 disabled:opacity-50"
+                >
+                  {loadingReview ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {loadingReview
+                    ? 'Analyzing Mistakes...'
+                    : `Explain ${scoreInfo.total - scoreInfo.correct} Mistakes with AI`}
+                </button>
+              </div>
+            )
           )}
         </div>
       </div>

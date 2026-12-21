@@ -89,6 +89,9 @@ export function SpeakingModule({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
+  const feedbackRef = useRef<HTMLDivElement | null>(null);
+  const wantListeningRef = useRef(false);
+  const draftRef = useRef('');
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -107,10 +110,30 @@ export function SpeakingModule({
   }, []);
 
   useEffect(() => {
-    if (prepLeft <= 0) return;
+    draftRef.current = draftAnswer;
+  }, [draftAnswer]);
+
+  useEffect(() => {
+    if (part !== 2 || prepLeft <= 0) return;
     const id = window.setInterval(() => setPrepLeft((v) => Math.max(0, v - 1)), 1000);
     return () => window.clearInterval(id);
-  }, [prepLeft]);
+  }, [part, prepLeft]);
+
+  useEffect(() => {
+    if (part !== 2 || prepLeft !== 1) return;
+    const id = window.setTimeout(() => {
+      setSpeakLeft(test.part2.speakSeconds);
+      playSpeechQueue([
+        {
+          text: 'Your preparation time is up. Please start speaking now.',
+          accent: settings.preferredAccent,
+          gender: 'female',
+          rate: settings.speakingSpeed,
+        },
+      ]);
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [part, prepLeft, test.part2.speakSeconds, settings.preferredAccent, settings.speakingSpeed]);
 
   useEffect(() => {
     if (speakLeft <= 0) return;
@@ -121,8 +144,19 @@ export function SpeakingModule({
   useEffect(() => {
     const el = transcriptRef.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    const id = window.requestAnimationFrame(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => window.cancelAnimationFrame(id);
   }, [turns.length, loadingReply]);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const id = window.requestAnimationFrame(() => {
+      feedbackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [feedback]);
 
   const speakText = (text: string) => {
     unlockSpeech();
@@ -137,6 +171,7 @@ export function SpeakingModule({
   };
 
   const stopMicCapture = (detachHandlers = false) => {
+    wantListeningRef.current = false;
     const rec = recognizerRef.current;
     if (rec) {
       if (detachHandlers) {
@@ -157,6 +192,48 @@ export function SpeakingModule({
       recorderRef.current.stop();
     }
     setIsListeningMic(false);
+  };
+
+  const startSpeechSegment = (): boolean => {
+    const recognizer = createSpeechRecognizer();
+    if (!recognizer) return false;
+
+    const baseDraft = draftRef.current.trim() ? `${draftRef.current.trim()} ` : '';
+    let finalSegment = '';
+    recognizer.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const chunk = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          finalSegment += `${chunk} `;
+        } else {
+          interim += chunk;
+        }
+      }
+      const next = `${baseDraft}${finalSegment}${interim}`.trim();
+      draftRef.current = next;
+      setDraftAnswer(next);
+    };
+    recognizer.onerror = (ev) => {
+      if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
+        wantListeningRef.current = false;
+        setErrorMsg(`Mic notice (${ev.error}): kamu bisa edit/ketik jawaban manual.`);
+      }
+    };
+    recognizer.onend = () => {
+      if (wantListeningRef.current) {
+        window.setTimeout(() => {
+          if (wantListeningRef.current) {
+            startSpeechSegment();
+          }
+        }, 120);
+        return;
+      }
+      setIsListeningMic(false);
+    };
+    recognizerRef.current = recognizer;
+    recognizer.start();
+    return true;
   };
 
   const startInterview = () => {
@@ -209,43 +286,21 @@ export function SpeakingModule({
       // Mic permission or recorder unavailable; text fallback stays usable
     }
 
-    const recognizer = createSpeechRecognizer();
-    if (!recognizer) {
+    wantListeningRef.current = true;
+    const startedRec = startSpeechSegment();
+    if (!startedRec) {
+      wantListeningRef.current = false;
       setErrorMsg('Live speech-to-text tidak tersedia di browser ini. Rekam suara tetap aktif atau ketik langsung jawabanmu.');
       setIsListeningMic(true);
       return;
     }
-
-    const baseDraft = draftAnswer ? `${draftAnswer.trim()} ` : '';
-    let finalSegment = '';
-    recognizer.onresult = (event) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const chunk = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
-          finalSegment += `${chunk} `;
-        } else {
-          interim += chunk;
-        }
-      }
-      setDraftAnswer(`${baseDraft}${finalSegment}${interim}`.trim());
-    };
-    recognizer.onerror = (ev) => {
-      if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
-        setErrorMsg(`Mic notice (${ev.error}): kamu bisa edit/ketik jawaban manual.`);
-      }
-    };
-    recognizer.onend = () => {
-      setIsListeningMic(false);
-    };
-    recognizerRef.current = recognizer;
-    recognizer.start();
     setIsListeningMic(true);
   };
 
   const handleSendAnswer = async () => {
     const clean = draftAnswer.trim();
     if (!clean) return;
+    unlockSpeech();
     stopMicCapture(true);
     setDraftAnswer('');
 
@@ -333,15 +388,39 @@ export function SpeakingModule({
     }
   };
 
+  const isInterviewComplete =
+    part === 3 &&
+    turns.filter((t) => t.part === 3 && t.role === 'candidate').length >=
+      test.part3.questions.length;
+
   const handleFinishAndGrade = async () => {
     setErrorMsg('');
-    if (turns.filter((t) => t.role === 'candidate').length === 0) {
+    const pendingDraft = draftAnswer.trim();
+    const turnsToGrade: SpeakingTurn[] = pendingDraft
+      ? [
+          ...turns,
+          { role: 'candidate', part, text: pendingDraft, timestamp: Date.now() },
+        ]
+      : turns;
+
+    if (turnsToGrade.filter((t) => t.role === 'candidate').length === 0) {
       setErrorMsg('Jawab minimal satu pertanyaan dulu sebelum dinilai.');
       return;
     }
+    if (
+      !isInterviewComplete &&
+      !window.confirm('Interview belum sampai akhir Part 3. Tetap akhiri dan nilai sekarang?')
+    ) {
+      return;
+    }
+    if (pendingDraft) {
+      stopMicCapture(true);
+      setTurns(turnsToGrade);
+      setDraftAnswer('');
+    }
     setLoadingGrade(true);
     try {
-      const result = await gradeSpeakingSession(settings, test, turns);
+      const result = await gradeSpeakingSession(settings, test, turnsToGrade);
       setFeedback(result);
 
       const summary = `Fluency ${result.criteria.fluency.toFixed(1)} · Lexical ${result.criteria.lexical.toFixed(1)} · Grammar ${result.criteria.grammar.toFixed(1)}`;
@@ -537,6 +616,11 @@ export function SpeakingModule({
                       <li key={i}>{i === 0 ? b : `• ${b}`}</li>
                     ))}
                   </ul>
+                  {part === 2 && prepLeft === 0 && speakLeft === 0 && (
+                    <p className="mt-2 text-[11px] font-medium text-[#68a37d]">
+                      Waktu bicara 2 menit selesai — klik Submit Answer untuk lanjut ke Part 3.
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -574,7 +658,11 @@ export function SpeakingModule({
                 type="button"
                 disabled={loadingGrade}
                 onClick={handleFinishAndGrade}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#d4a373] px-4 py-2.5 text-xs font-semibold text-[#0d1117] transition hover:brightness-110 disabled:opacity-60 sm:text-sm"
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
+                  isInterviewComplete
+                    ? 'bg-[#d4a373] text-[#0d1117] hover:brightness-110'
+                    : 'border border-[#d4a373]/45 bg-[#d4a373]/10 text-[#d4a373] hover:bg-[#d4a373]/20'
+                }`}
               >
                 {loadingGrade ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -654,6 +742,12 @@ export function SpeakingModule({
                 rows={3}
                 value={draftAnswer}
                 onChange={(e) => setDraftAnswer(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && draftAnswer.trim() && !loadingReply) {
+                    e.preventDefault();
+                    void handleSendAnswer();
+                  }
+                }}
                 placeholder="Klik mic untuk bicara, atau ketik/edit jawaban di sini..."
                 className="w-full rounded-2xl border border-white/15 bg-black/25 p-3 text-xs text-white placeholder-slate-500 outline-none focus:border-[#d4a373] sm:text-sm"
               />
@@ -696,7 +790,7 @@ export function SpeakingModule({
       </div>
 
       {feedback && (
-        <div className="ios-glass space-y-4 rounded-3xl p-5 sm:p-6">
+        <div ref={feedbackRef} className="ios-glass space-y-4 rounded-3xl p-5 sm:p-6">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="ios-glass-soft rounded-2xl p-3 text-center">
               <p className="text-[11px] text-slate-400">Estimated Band</p>

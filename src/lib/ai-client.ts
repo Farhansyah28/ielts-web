@@ -568,3 +568,31 @@ Transcript:\n${transcript}`;
     { useGrader: true, temperature: 0.25, maxTokens: 3200 }
   );
 }
+
+export interface CoachAdvice {
+  focusModule: 'listening' | 'reading' | 'writing' | 'speaking';
+  headline: string;
+  steps: string[];
+}
+
+const SYSTEM_STUDY_COACH = `You are a concise IELTS study coach. Based on recent bands, target band, weak question types, and latest mistakes, recommend the highest-impact next step in Indonesian + English IELTS terms. ${JSON_HYGIENE}
+Schema:{"focusModule":"listening|reading|writing|speaking","headline":"short 1-sentence diagnosis","steps":["2-3 concrete actionable steps"]}`;
+
+export async function generateStudyCoachAdvice(
+  settings: AISettings,
+  summary: {
+    targetBand: number;
+    latestBands: Record<string, number | undefined>;
+    weakTypes: { type: string; accuracy: number; total: number }[];
+    recentMistakes: { original: string; correction: string }[];
+  }
+): Promise<CoachAdvice> {
+  return callJsonAI<CoachAdvice>(
+    settings,
+    [
+      { role: 'system', content: SYSTEM_STUDY_COACH },
+      { role: 'user', content: JSON.stringify(summary) },
+    ],
+    { temperature: 0.3, maxTokens: 600 }
+  );
+}

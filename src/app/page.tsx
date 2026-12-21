@@ -10,7 +10,12 @@ import { SettingsModal } from '@/components/SettingsModal';
 import { SetupWizard } from '@/components/SetupWizard';
 import { SpeakingModule } from '@/components/SpeakingModule';
 import { WritingModule } from '@/components/WritingModule';
-import { getServerAIStatus, isAIReady } from '@/lib/ai-client';
+import {
+  CoachAdvice,
+  generateStudyCoachAdvice,
+  getServerAIStatus,
+  isAIReady,
+} from '@/lib/ai-client';
 import { averageIeltsBand } from '@/lib/ielts';
 import {
   getStarterReadingSets,
@@ -52,11 +57,13 @@ import {
   Flame,
   Headphones,
   LayoutGrid,
+  Loader2,
   Mic,
   Moon,
   PenTool,
   PlayCircle,
   Settings,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
@@ -82,10 +89,15 @@ export default function HomePage() {
     todayModules: ModuleType[];
   }>({ streakDays: 0, todayModules: [] });
   const [selectedAttempt, setSelectedAttempt] = useState<AttemptRecord | null>(null);
+  const [showAllSessions, setShowAllSessions] = useState(false);
   const [aiReady, setAiReady] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showNotebook, setShowNotebook] = useState(false);
+  const [notebookTab, setNotebookTab] = useState<'vocab' | 'flashcards' | 'mistakes'>('vocab');
   const [showWizard, setShowWizard] = useState(false);
+  const [coachAdvice, setCoachAdvice] = useState<CoachAdvice | null>(null);
+  const [loadingCoach, setLoadingCoach] = useState(false);
+  const [coachError, setCoachError] = useState('');
 
   const applyLocalState = useCallback(() => {
     const savedTheme = loadTheme();
@@ -133,6 +145,11 @@ export default function HomePage() {
     document.documentElement.dataset.theme = next;
   };
 
+  const openNotebook = (tab: 'vocab' | 'flashcards' | 'mistakes' = 'vocab') => {
+    setNotebookTab(tab);
+    setShowNotebook(true);
+  };
+
   const latestBands = useMemo(() => {
     const findLatest = (mod: ModuleType) =>
       history.find((h) => h.module === mod)?.band;
@@ -149,6 +166,32 @@ export default function HomePage() {
       overall: valid.length > 0 ? averageIeltsBand(valid) : 0,
     };
   }, [history]);
+
+  const handleCoachAdvice = async () => {
+    setCoachError('');
+    setLoadingCoach(true);
+    try {
+      const advice = await generateStudyCoachAdvice(settings, {
+        targetBand: settings.targetBand,
+        latestBands: {
+          listening: latestBands.listening,
+          reading: latestBands.reading,
+          writing: latestBands.writing,
+          speaking: latestBands.speaking,
+        },
+        weakTypes: weakTypes.slice(0, 4),
+        recentMistakes: mistakes.slice(0, 3).map((m) => ({
+          original: m.original,
+          correction: m.correction,
+        })),
+      });
+      setCoachAdvice(advice);
+    } catch (err) {
+      setCoachError(err instanceof Error ? err.message : 'Gagal memuat saran AI.');
+    } finally {
+      setLoadingCoach(false);
+    }
+  };
 
   const navItems: {
     id: ActiveView;
@@ -295,7 +338,7 @@ export default function HomePage() {
           <div className="space-y-2.5 border-t border-white/10 pt-4">
             <button
               type="button"
-              onClick={() => setShowNotebook(true)}
+              onClick={() => openNotebook('vocab')}
               className="ios-glass-soft flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs text-slate-200 transition hover:bg-white/10"
             >
               <span className="flex items-center gap-2 font-medium">
@@ -379,7 +422,7 @@ export default function HomePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setShowNotebook(true)}
+                onClick={() => openNotebook('vocab')}
                 className="ios-pill rounded-xl p-2 text-slate-200"
                 aria-label="Open notebook"
               >
@@ -388,10 +431,15 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setShowSettings(true)}
-                className="ios-pill rounded-xl p-2 text-slate-200"
+                className="ios-pill relative rounded-xl p-2 text-slate-200"
                 aria-label="Open settings"
               >
                 <Settings className="h-4 w-4" />
+                <span
+                  className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full ${
+                    aiReady ? 'bg-[#68a37d]' : 'bg-amber-400'
+                  }`}
+                />
               </button>
             </div>
           </div>
@@ -550,8 +598,8 @@ export default function HomePage() {
                           <div
                             className="h-full rounded-full transition-all"
                             style={{
-                              width: `${val ? (val / 9) * 100 : 6}%`,
-                              backgroundColor: val ? color : 'rgba(255,255,255,0.18)',
+                              width: `${val ? (val / 9) * 100 : 0}%`,
+                              backgroundColor: val ? color : 'transparent',
                             }}
                           />
                         </div>
@@ -676,7 +724,7 @@ export default function HomePage() {
                   <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-[#d4a574] to-[#68a37d] transition-all"
-                      style={{ width: `${Math.max(4, coursePct)}%` }}
+                      style={{ width: `${coursePct}%` }}
                     />
                   </div>
                 </div>
@@ -722,7 +770,7 @@ export default function HomePage() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {history.slice(0, 4).map((item) => (
+                    {(showAllSessions ? history : history.slice(0, 4)).map((item) => (
                       <button
                         key={item.id}
                         type="button"
@@ -740,6 +788,17 @@ export default function HomePage() {
                         </span>
                       </button>
                     ))}
+                    {history.length > 4 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllSessions((v) => !v)}
+                        className="w-full rounded-xl bg-white/[0.05] py-1.5 text-[11px] font-medium text-slate-300 transition hover:bg-white/10"
+                      >
+                        {showAllSessions
+                          ? 'Tampilkan 4 sesi terbaru'
+                          : `Lihat semua (${history.length} sesi)`}
+                      </button>
+                    )}
                   </div>
                 )}
               </section>
@@ -782,13 +841,61 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {mistakes[0] && (
-                  <p className="truncate text-[11px] text-slate-400">
-                    Latest trap:{' '}
-                    <span className="text-rose-300">{mistakes[0].original}</span> →{' '}
-                    <span className="text-[#8ed0a4]">{mistakes[0].correction}</span>
-                  </p>
-                )}
+                <div className="space-y-2.5">
+                  {mistakes[0] && (
+                    <button
+                      type="button"
+                      onClick={() => openNotebook('mistakes')}
+                      className="ios-glass-soft w-full rounded-xl px-3 py-2 text-left text-[11px] leading-relaxed text-slate-300 transition hover:bg-white/10"
+                    >
+                      <span className="font-semibold text-slate-400">Latest trap: </span>
+                      <span className="break-words text-rose-400">{mistakes[0].original}</span>
+                      {' → '}
+                      <span className="break-words text-[#68a37d]">{mistakes[0].correction}</span>
+                    </button>
+                  )}
+
+                  {coachAdvice && (
+                    <div className="ios-glass-soft space-y-1.5 rounded-xl border-[#8f74c2]/35 p-3 text-[11px] leading-relaxed">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#b59ce6]">
+                          AI Coach · {coachAdvice.focusModule.toUpperCase()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setView(coachAdvice.focusModule)}
+                          className="rounded-lg bg-[#8f74c2]/20 px-2 py-0.5 font-semibold text-[#b59ce6] hover:bg-[#8f74c2]/30"
+                        >
+                          Latihan →
+                        </button>
+                      </div>
+                      <p className="text-slate-200">{coachAdvice.headline}</p>
+                      <ul className="list-disc space-y-0.5 pl-4 text-slate-400">
+                        {coachAdvice.steps.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {coachError && (
+                    <p className="text-[11px] text-rose-400">{coachError}</p>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={loadingCoach}
+                    onClick={handleCoachAdvice}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#8f74c2]/35 bg-[#8f74c2]/10 py-2 text-xs font-semibold text-[#b59ce6] transition hover:bg-[#8f74c2]/20 disabled:opacity-50"
+                  >
+                    {loadingCoach ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    {loadingCoach ? 'Analyzing Progress...' : 'AI Coach Advice'}
+                  </button>
+                </div>
               </section>
 
               <section className="ios-glass flex flex-col justify-between rounded-[28px] p-5 md:col-span-6 xl:col-span-3">
@@ -826,7 +933,7 @@ export default function HomePage() {
 
                 <button
                   type="button"
-                  onClick={() => setShowNotebook(true)}
+                  onClick={() => openNotebook('vocab')}
                   className="mt-4 w-full rounded-2xl bg-white/10 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15"
                 >
                   Open Notebook ({vocab.length + mistakes.length})
@@ -882,7 +989,10 @@ export default function HomePage() {
           settings={settings}
           mode={mode}
           onModeChange={handleToggleMode}
-          onSave={(next) => setSettings(next)}
+          onSave={(next) => {
+            setSettings(next);
+            setAiReady(isAIReady(next));
+          }}
           onClose={() => setShowSettings(false)}
           onDataChanged={refreshData}
           onOpenWizard={() => setShowWizard(true)}
@@ -906,13 +1016,19 @@ export default function HomePage() {
         <NotebookModal
           vocab={vocab}
           mistakes={mistakes}
+          initialTab={notebookTab}
           onRefresh={refreshData}
           onClose={() => setShowNotebook(false)}
         />
       )}
 
       {selectedAttempt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-md sm:p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedAttempt(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-md sm:p-4"
+        >
           <div className="ios-glass max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-3xl p-5 sm:p-6">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>

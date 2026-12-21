@@ -17,6 +17,7 @@ import {
 interface NotebookModalProps {
   vocab: VocabEntry[];
   mistakes: MistakeEntry[];
+  initialTab?: 'vocab' | 'flashcards' | 'mistakes';
   onRefresh: () => void;
   onClose: () => void;
 }
@@ -24,10 +25,11 @@ interface NotebookModalProps {
 export function NotebookModal({
   vocab,
   mistakes,
+  initialTab = 'vocab',
   onRefresh,
   onClose,
 }: NotebookModalProps) {
-  const [tab, setTab] = useState<'vocab' | 'flashcards' | 'mistakes'>('vocab');
+  const [tab, setTab] = useState<'vocab' | 'flashcards' | 'mistakes'>(initialTab);
   const [query, setQuery] = useState('');
   const [cardIdx, setCardIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
