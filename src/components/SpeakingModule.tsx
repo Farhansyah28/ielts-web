@@ -758,7 +758,7 @@ export function SpeakingModule({
                     <button
                       type="button"
                       onClick={() => speakText(turn.text)}
-                      className="text-slate-400 hover:text-white"
+                      className="-m-1.5 rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
                       aria-label="Replay examiner voice"
                     >
                       <Volume2 className="h-3.5 w-3.5" />

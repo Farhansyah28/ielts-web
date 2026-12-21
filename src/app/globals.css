@@ -64,6 +64,16 @@ textarea {
   -webkit-tap-highlight-color: transparent;
 }
 
+button:not(:disabled),
+a[href] {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ed-sandstone);
+  outline-offset: 2px;
+}
+
 @media (max-width: 767px) {
   input,
   select,
@@ -194,6 +204,7 @@ textarea {
   color: #92400e;
 }
 
+[data-theme="light"] .bg-black\/20,
 [data-theme="light"] .bg-black\/25,
 [data-theme="light"] .bg-black\/30,
 [data-theme="light"] .bg-\[\#161d27\] {
@@ -269,4 +280,49 @@ textarea {
 ::-webkit-scrollbar-thumb {
   background: rgba(128, 128, 128, 0.28);
   border-radius: 999px;
+}
+
+@keyframes ed-float-petal {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.45;
+  }
+  85% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(36px, 108vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+@keyframes ed-sway {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+.ed-petal {
+  animation: ed-float-petal linear infinite;
+  will-change: transform, opacity;
+}
+
+.ed-sway {
+  animation: ed-sway 7s ease-in-out infinite;
+  transform-origin: bottom center;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-petal,
+  .ed-sway {
+    animation: none !important;
+  }
 }

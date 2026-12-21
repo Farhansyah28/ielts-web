@@ -423,7 +423,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => openNotebook('vocab')}
-                className="ios-pill rounded-xl p-2 text-slate-200"
+                className="ios-pill rounded-xl p-2.5 text-slate-200"
                 aria-label="Open notebook"
               >
                 <BookMarked className="h-4 w-4 text-[#d4a574]" />
@@ -431,7 +431,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setShowSettings(true)}
-                className="ios-pill relative rounded-xl p-2 text-slate-200"
+                className="ios-pill relative rounded-xl p-2.5 text-slate-200"
                 aria-label="Open settings"
               >
                 <Settings className="h-4 w-4" />
@@ -488,11 +488,15 @@ export default function HomePage() {
                   </div>
 
                   <div className="max-w-2xl">
-                    <h2 className="font-serif text-3xl font-semibold leading-[1.12] tracking-tight text-[#f4f1ea] sm:text-4xl xl:text-[42px]">
-                      {settings.learnerName ? `Welcome back, ${settings.learnerName}. ` : ''}
-                      Target Band{' '}
-                      <span className="text-[#d4a574]">
-                        {settings.targetBand.toFixed(1)}
+                    <h2 className="font-serif text-3xl font-semibold leading-[1.15] tracking-tight text-[#f4f1ea] sm:text-4xl xl:text-[40px]">
+                      {settings.learnerName ? (
+                        <span className="block">Welcome back, {settings.learnerName}.</span>
+                      ) : null}
+                      <span className="whitespace-nowrap">
+                        Target Band{' '}
+                        <span className="text-[#d4a574]">
+                          {settings.targetBand.toFixed(1)}
+                        </span>
                       </span>
                     </h2>
                     <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
@@ -518,6 +522,27 @@ export default function HomePage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Botanical Wildflower Accent */}
+                <svg
+                  viewBox="0 0 96 110"
+                  className="ed-sway pointer-events-none absolute -bottom-1 right-4 h-24 w-20 opacity-35 sm:right-8 sm:h-28 sm:w-24 xl:right-52"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M48 110 Q45 72 38 36 M45 80 Q28 66 20 56 M47 64 Q64 52 72 42"
+                    fill="none"
+                    stroke="var(--ed-moss)"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="38" cy="32" r="7.5" fill="var(--ed-thistle)" />
+                  <circle cx="31" cy="29" r="5" fill="var(--ed-thistle)" opacity="0.75" />
+                  <circle cx="45" cy="29" r="5" fill="var(--ed-thistle)" opacity="0.75" />
+                  <circle cx="38" cy="32" r="3" fill="var(--ed-sandstone)" />
+                  <circle cx="19" cy="54" r="4.5" fill="var(--ed-sandstone)" opacity="0.85" />
+                  <circle cx="74" cy="40" r="5" fill="var(--ed-thistle)" opacity="0.8" />
+                </svg>
 
                 {/* Architectural Castle Line Art Accent */}
                 <svg
@@ -682,7 +707,7 @@ export default function HomePage() {
                             Band {card.band.toFixed(1)}
                           </span>
                         ) : (
-                          <span className="text-[11px] font-medium text-slate-400">
+                          <span className="rounded-xl bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-400">
                             Ready
                           </span>
                         )}
@@ -770,7 +795,7 @@ export default function HomePage() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {(showAllSessions ? history : history.slice(0, 4)).map((item) => (
+                    {(showAllSessions ? history : history.slice(0, 3)).map((item) => (
                       <button
                         key={item.id}
                         type="button"
@@ -784,18 +809,18 @@ export default function HomePage() {
                           </p>
                         </div>
                         <span className="shrink-0 rounded-xl bg-[#d4a574]/20 px-2.5 py-1 font-mono font-semibold text-[#d4a574]">
-                          {item.band.toFixed(1)}
+                          {item.band > 0 ? item.band.toFixed(1) : '—'}
                         </span>
                       </button>
                     ))}
-                    {history.length > 4 && (
+                    {history.length > 3 && (
                       <button
                         type="button"
                         onClick={() => setShowAllSessions((v) => !v)}
                         className="w-full rounded-xl bg-white/[0.05] py-1.5 text-[11px] font-medium text-slate-300 transition hover:bg-white/10"
                       >
                         {showAllSessions
-                          ? 'Tampilkan 4 sesi terbaru'
+                          ? 'Tampilkan 3 sesi terbaru'
                           : `Lihat semua (${history.length} sesi)`}
                       </button>
                     )}
@@ -817,7 +842,7 @@ export default function HomePage() {
                 </div>
 
                 {weakTypes.length > 0 ? (
-                  <div className="my-4 space-y-2.5">
+                  <div className="my-3 space-y-2">
                     {weakTypes.slice(0, 3).map((w) => (
                       <div key={w.type} className="space-y-1">
                         <div className="flex justify-between font-mono text-[11px]">
@@ -906,15 +931,29 @@ export default function HomePage() {
                       {vocab.length} words
                     </span>
                   </div>
-                  {vocab[0] ? (
-                    <div className="ios-glass-soft mt-3 space-y-1 rounded-2xl p-3.5">
-                      <p className="font-serif text-xl font-semibold text-[#f4f1ea]">
-                        {vocab[0].word}
-                      </p>
-                      <p className="text-xs text-slate-300">{vocab[0].meaning}</p>
-                      <p className="line-clamp-2 text-[11px] italic text-slate-400">
-                        “{vocab[0].example}”
-                      </p>
+                  {vocab.length > 0 ? (
+                    <div className="mt-3 space-y-2">
+                      {vocab.slice(0, 2).map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="ios-glass-soft space-y-0.5 rounded-2xl p-3"
+                        >
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="font-serif text-lg font-semibold text-[#f4f1ea]">
+                              {entry.word}
+                            </p>
+                            {entry.bandLevel && (
+                              <span className="shrink-0 font-mono text-[10px] text-[#d4a574]">
+                                {entry.bandLevel}
+                              </span>
+                            )}
+                          </div>
+                          <p className="line-clamp-1 text-xs text-slate-300">{entry.meaning}</p>
+                          <p className="line-clamp-1 text-[11px] italic text-slate-400">
+                            “{entry.example}”
+                          </p>
+                        </div>
+                      ))}
                     </div>
                   ) : (
                     <div className="ios-glass-soft mt-3 space-y-1 rounded-2xl p-3.5">
@@ -1033,8 +1072,10 @@ export default function HomePage() {
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#d4a574]">
-                  {selectedAttempt.module} · {selectedAttempt.mode} · Band{' '}
-                  {selectedAttempt.band.toFixed(1)}
+                  {selectedAttempt.module} · {selectedAttempt.mode} ·{' '}
+                  {selectedAttempt.band > 0
+                    ? `Band ${selectedAttempt.band.toFixed(1)}`
+                    : 'Self-Practice'}
                 </p>
                 <h3 className="mt-0.5 font-serif text-2xl font-semibold text-white">
                   {selectedAttempt.title}
