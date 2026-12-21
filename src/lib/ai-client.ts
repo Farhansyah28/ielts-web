@@ -158,8 +158,21 @@ function sanitizeJsonStrings(input: string): string {
       continue;
     }
     if (ch === '"') {
-      inString = !inString;
-      out += ch;
+      if (!inString) {
+        inString = true;
+        out += ch;
+        continue;
+      }
+      // Look ahead past whitespace: a real closing quote is followed by ':', ',', '}', ']', or EOF.
+      let j = i + 1;
+      while (j < input.length && /\s/.test(input[j])) j++;
+      const next = input[j];
+      if (next === undefined || next === ':' || next === ',' || next === '}' || next === ']') {
+        inString = false;
+        out += ch;
+      } else {
+        out += '\\"';
+      }
       continue;
     }
     if (inString) {
@@ -220,7 +233,8 @@ export function parseAIJson<T>(raw: string): T {
   }
 
   console.error('[parseAIJson] Failed to parse AI output:', lastError, raw.slice(0, 500));
-  throw new Error('Format JSON dari AI tidak valid. Coba ulangi atau ganti model di Settings.');
+  const detail = lastError instanceof Error ? lastError.message : 'invalid syntax';
+  throw new Error(`Format JSON dari AI tidak valid (${detail}). Coba ulangi atau ganti model di Settings.`);
 }
 
 async function callJsonAI<T>(

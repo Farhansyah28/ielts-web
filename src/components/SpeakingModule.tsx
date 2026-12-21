@@ -88,6 +88,7 @@ export function SpeakingModule({
   const recognizerRef = useRef<SpeechRecognitionLike | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -116,6 +117,12 @@ export function SpeakingModule({
     const id = window.setInterval(() => setSpeakLeft((v) => Math.max(0, v - 1)), 1000);
     return () => window.clearInterval(id);
   }, [speakLeft]);
+
+  useEffect(() => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [turns.length, loadingReply]);
 
   const speakText = (text: string) => {
     unlockSpeech();
@@ -596,7 +603,10 @@ export function SpeakingModule({
 
         {/* Live Transcript + Input */}
         <div className="ios-glass flex flex-col rounded-3xl p-5 lg:col-span-7">
-          <div className="mb-3 max-h-72 flex-1 space-y-2.5 overflow-y-auto pr-1">
+          <div
+            ref={transcriptRef}
+            className="mb-3 max-h-72 flex-1 space-y-2.5 overflow-y-auto pr-1"
+          >
             {turns.length === 0 && (
               <p className="py-12 text-center text-xs text-slate-400">
                 Tekan “Start Speaking Interview” untuk memulai percakapan dengan examiner.
