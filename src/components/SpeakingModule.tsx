@@ -129,7 +129,32 @@ export function SpeakingModule({
     ]);
   };
 
+  const stopMicCapture = (detachHandlers = false) => {
+    const rec = recognizerRef.current;
+    if (rec) {
+      if (detachHandlers) {
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+      }
+      try {
+        rec.stop();
+      } catch {
+        // Ignore already-stopped recognizer
+      }
+      if (detachHandlers) {
+        recognizerRef.current = null;
+      }
+    }
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+    setIsListeningMic(false);
+  };
+
   const startInterview = () => {
+    stopMicCapture(true);
+    setDraftAnswer('');
     unlockSpeech();
     const opener = `Good afternoon. Welcome to the Edinburgh IELTS Speaking room. Let's start with Part 1 about ${test.part1.topic}. ${test.part1.questions[0]}`;
     setStarted(true);
@@ -142,13 +167,10 @@ export function SpeakingModule({
 
   const handleToggleMic = async () => {
     if (isListeningMic) {
-      recognizerRef.current?.stop();
-      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-        recorderRef.current.stop();
-      }
-      setIsListeningMic(false);
+      stopMicCapture(false);
       return;
     }
+    stopMicCapture(true);
 
     setErrorMsg('');
     unlockSpeech();
@@ -217,20 +239,14 @@ export function SpeakingModule({
   const handleSendAnswer = async () => {
     const clean = draftAnswer.trim();
     if (!clean) return;
-    if (isListeningMic) {
-      recognizerRef.current?.stop();
-      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
-        recorderRef.current.stop();
-      }
-      setIsListeningMic(false);
-    }
+    stopMicCapture(true);
+    setDraftAnswer('');
 
     const updatedTurns: SpeakingTurn[] = [
       ...turns,
       { role: 'candidate', part, text: clean, timestamp: Date.now() },
     ];
     setTurns(updatedTurns);
-    setDraftAnswer('');
 
     // Determine next question / transition
     let nextPart: 1 | 2 | 3 = part;

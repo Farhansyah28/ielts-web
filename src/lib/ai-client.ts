@@ -140,8 +140,53 @@ export async function callAI(
   return content;
 }
 
+function sanitizeJsonStrings(input: string): string {
+  // Escape literal newlines/tabs and strip control chars only inside JSON string literals.
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (inString && ch === '\\') {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      out += ch;
+      continue;
+    }
+    if (inString) {
+      if (ch === '\n') {
+        out += '\\n';
+        continue;
+      }
+      if (ch === '\r') {
+        out += '\\r';
+        continue;
+      }
+      if (ch === '\t') {
+        out += '\\t';
+        continue;
+      }
+      if (ch.charCodeAt(0) < 0x20) {
+        out += ' ';
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 function repairJsonString(input: string): string {
-  return input
+  return sanitizeJsonStrings(input)
     .replace(/[“”]/g, "'")
     .replace(/[‘’]/g, "'")
     .replace(/,\s*([}\]])/g, '$1')
@@ -149,7 +194,9 @@ function repairJsonString(input: string): string {
 }
 
 export function parseAIJson<T>(raw: string): T {
-  const cleaned = raw
+  const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const fencedMatch = withoutThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const cleaned = (fencedMatch ? fencedMatch[1] : withoutThink)
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/```$/i, '')
@@ -163,14 +210,16 @@ export function parseAIJson<T>(raw: string): T {
       : cleaned;
 
   const candidates = [cleaned, slice, repairJsonString(slice)];
+  let lastError: unknown;
   for (const candidate of candidates) {
     try {
       return JSON.parse(candidate) as T;
-    } catch {
-      // Try next repaired candidate
+    } catch (err) {
+      lastError = err;
     }
   }
 
+  console.error('[parseAIJson] Failed to parse AI output:', lastError, raw.slice(0, 500));
   throw new Error('Format JSON dari AI tidak valid. Coba ulangi atau ganti model di Settings.');
 }
 
@@ -192,10 +241,11 @@ async function callJsonAI<T>(
       settings,
       [
         ...messages,
+        { role: 'assistant', content: raw },
         {
           role: 'user',
           content:
-            'Your previous output had invalid JSON syntax. Regenerate strictly valid JSON only, escaping quotes properly and omitting trailing commas.',
+            'Your previous output had invalid JSON syntax. Output ONLY valid RFC-8259 JSON matching the schema, escaping any inner quotes and newlines properly with no trailing commas or markdown.',
         },
       ],
       {
@@ -501,6 +551,6 @@ Transcript:\n${transcript}`;
       { role: 'system', content: SYSTEM_SPEAKING_GRADER },
       { role: 'user', content: prompt },
     ],
-    { useGrader: true, temperature: 0.25, maxTokens: 2400 }
+    { useGrader: true, temperature: 0.25, maxTokens: 3200 }
   );
 }
