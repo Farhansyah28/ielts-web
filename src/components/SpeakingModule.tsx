@@ -393,6 +393,44 @@ export function SpeakingModule({
     turns.filter((t) => t.part === 3 && t.role === 'candidate').length >=
       test.part3.questions.length;
 
+  const handleSaveWithoutAI = () => {
+    setErrorMsg('');
+    const pendingDraft = draftAnswer.trim();
+    const turnsToSave: SpeakingTurn[] = pendingDraft
+      ? [
+          ...turns,
+          { role: 'candidate', part, text: pendingDraft, timestamp: Date.now() },
+        ]
+      : turns;
+    const candidateCount = turnsToSave.filter((t) => t.role === 'candidate').length;
+    if (candidateCount === 0) {
+      setErrorMsg('Jawab minimal satu pertanyaan dulu sebelum disimpan.');
+      return;
+    }
+    stopMicCapture(true);
+    setDraftAnswer('');
+    const summary = `Self-practice (${candidateCount} turns)`;
+    if (fullMock && onMockComplete) {
+      onMockComplete(0, summary);
+      return;
+    }
+    const transcript = turnsToSave
+      .map((t) => `[Part ${t.part}] ${t.role === 'examiner' ? 'Examiner' : 'You'}: ${t.text}`)
+      .join('\n\n');
+    addAttemptRecord({
+      testId: test.id,
+      module: 'speaking',
+      mode,
+      title: test.title,
+      band: 0,
+      summary,
+      reviewText: `Disimpan tanpa penilaian AI.\n\n${transcript}`,
+    });
+    setCompletedMap(getCompletedTestMap());
+    onDataChanged();
+    setInLobby(true);
+  };
+
   const handleFinishAndGrade = async () => {
     setErrorMsg('');
     const pendingDraft = draftAnswer.trim();
@@ -671,20 +709,19 @@ export function SpeakingModule({
                 )}
                 {loadingGrade ? 'Evaluating Transcript...' : 'Finish & Grade Speaking'}
               </button>
-              {fullMock && !isAIReady(settings) && onMockComplete && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onMockComplete(
-                      0,
-                      `Offline practice (${turns.filter((t) => t.role === 'candidate').length} turns)`
-                    )
-                  }
-                  className="w-full rounded-2xl bg-white/10 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-white/20"
-                >
-                  Finish Mock without AI Grade
-                </button>
-              )}
+              {(!isAIReady(settings) || Boolean(errorMsg)) &&
+                !feedback &&
+                (turns.some((t) => t.role === 'candidate') || draftAnswer.trim()) && (
+                  <button
+                    type="button"
+                    onClick={handleSaveWithoutAI}
+                    className="w-full rounded-2xl bg-white/10 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-white/20"
+                  >
+                    {fullMock && onMockComplete
+                      ? 'Finish Mock without AI Grade'
+                      : 'Save Practice Without AI'}
+                  </button>
+                )}
             </>
           )}
         </div>

@@ -27,7 +27,7 @@ import {
   ObjectiveExplanation,
   ReadingTest,
 } from '@/lib/types';
-import { ArrowLeft, BookOpen } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, Loader2, Sparkles } from 'lucide-react';
 import { AILoadingOverlay } from './AILoadingOverlay';
 import { ExerciseLobby } from './ExerciseLobby';
 import { ObjectiveQuestions } from './ObjectiveQuestions';
@@ -69,6 +69,7 @@ export function ReadingModule({
   const [topicHint, setTopicHint] = useState('');
   const [loadingGen, setLoadingGen] = useState(false);
   const [loadingReview, setLoadingReview] = useState(false);
+  const [aiExplained, setAiExplained] = useState(false);
   const [aiExplanations, setAiExplanations] = useState<Record<number, ObjectiveExplanation>>({});
   const [errorMsg, setErrorMsg] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(fullMock ? 60 * 60 : 20 * 60);
@@ -120,6 +121,7 @@ export function ReadingModule({
       setActivePassageIdx(0);
       setAnswers({});
       setSubmitted(false);
+      setAiExplained(false);
       setAiExplanations({});
       setSecondsLeft(fullMock ? 60 * 60 : 20 * 60);
       setReadyToStart(false);
@@ -131,58 +133,22 @@ export function ReadingModule({
     }
   };
 
+  const totalAnswered = useMemo(
+    () => allQuestions.filter((q) => Boolean((answers[q.id] || '').trim())).length,
+    [allQuestions, answers]
+  );
+
   const handleSubmit = async () => {
     if (loadingReview || submitted) return;
-
-    const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+    const unanswered = allQuestions.length - totalAnswered;
     if (
-      test.isAiGenerated &&
-      isAIReady(settings) &&
-      isOnline &&
-      scoreInfo.correct < scoreInfo.total
+      !fullMock &&
+      unanswered > 0 &&
+      !window.confirm(`Masih ada ${unanswered} soal belum dijawab. Tetap periksa sekarang?`)
     ) {
-      setLoadingReview(true);
-      try {
-        const passageDump = test.passages
-          .map(
-            (p) =>
-              `=== ${p.title} ===\n` +
-              p.paragraphs.map((para) => `[${para.label}] ${para.text}`).join('\n')
-          )
-          .join('\n\n');
-
-        const review = await reviewObjectiveMistakes(
-          settings,
-          'reading',
-          passageDump,
-          allQuestions.map((q) => ({
-            question: q,
-            userAnswer: answers[q.id] || '',
-            isCorrect: isObjectiveAnswerCorrect(q, answers[q.id]),
-          }))
-        );
-        const map: Record<number, ObjectiveExplanation> = {};
-        for (const exp of review.explanations || []) {
-          map[exp.questionNumber] = exp;
-        }
-        setAiExplanations(map);
-
-        if (review.vocabulary?.length) {
-          addVocabEntries(
-            review.vocabulary.map((v) => ({ ...v, sourceModule: 'reading' }))
-          );
-        }
-        if (review.mistakes?.length) {
-          addMistakeEntries(
-            review.mistakes.map((m) => ({ ...m, sourceModule: 'reading' }))
-          );
-        }
-      } catch {
-        // Objective scoring still applies if AI request fails
-      } finally {
-        setLoadingReview(false);
-      }
+      return;
     }
+    setErrorMsg('');
 
     recordQuestionStats(
       allQuestions.map((q) => ({
@@ -217,6 +183,58 @@ export function ReadingModule({
 
     if (onMockComplete) {
       onMockComplete(scoreInfo.band, summary);
+    }
+  };
+
+  const handleExplainWithAI = async () => {
+    if (loadingReview || aiExplained) return;
+    if (!isAIReady(settings)) {
+      setErrorMsg('AI belum aktif. Buka Settings untuk masukkan Passcode atau API Key.');
+      return;
+    }
+    setErrorMsg('');
+    setLoadingReview(true);
+    try {
+      const passageDump = test.passages
+        .map(
+          (p) =>
+            `=== ${p.title} ===\n` +
+            p.paragraphs.map((para) => `[${para.label}] ${para.text}`).join('\n')
+        )
+        .join('\n\n');
+
+      const review = await reviewObjectiveMistakes(
+        settings,
+        'reading',
+        passageDump,
+        allQuestions.map((q) => ({
+          question: q,
+          userAnswer: answers[q.id] || '',
+          isCorrect: isObjectiveAnswerCorrect(q, answers[q.id]),
+        }))
+      );
+      const map: Record<number, ObjectiveExplanation> = {};
+      for (const exp of review.explanations || []) {
+        map[exp.questionNumber] = exp;
+      }
+      setAiExplanations(map);
+
+      if (review.vocabulary?.length) {
+        addVocabEntries(
+          review.vocabulary.map((v) => ({ ...v, sourceModule: 'reading' }))
+        );
+      }
+      if (review.mistakes?.length) {
+        addMistakeEntries(
+          review.mistakes.map((m) => ({ ...m, sourceModule: 'reading' }))
+        );
+      }
+      setAiExplained(true);
+      onDataChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat penjelasan AI.');
+    } finally {
+      setLoadingReview(false);
     }
   };
 
@@ -268,6 +286,7 @@ export function ReadingModule({
           setActivePassageIdx(0);
           setAnswers({});
           setSubmitted(false);
+          setAiExplained(false);
           setAiExplanations({});
           setSecondsLeft(20 * 60);
           setReadyToStart(false);
@@ -348,21 +367,33 @@ export function ReadingModule({
       </div>
 
       {test.passages.length > 1 && (
-        <div className="flex flex-wrap gap-2">
-          {test.passages.map((p, idx) => (
-            <button
-              key={p.passageNumber}
-              type="button"
-              onClick={() => setActivePassageIdx(idx)}
-              className={`rounded-2xl px-4 py-2 text-xs font-semibold transition ${
-                idx === activePassageIdx
-                  ? 'bg-white text-[#0d1117]'
-                  : 'ios-glass-soft text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              Passage {p.passageNumber}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            {test.passages.map((p, idx) => {
+              const answeredCount = p.questions.filter((q) =>
+                Boolean((answers[q.id] || '').trim())
+              ).length;
+              const allDone = answeredCount === p.questions.length;
+              return (
+                <button
+                  key={p.passageNumber}
+                  type="button"
+                  onClick={() => setActivePassageIdx(idx)}
+                  className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-2 text-xs font-semibold transition ${
+                    idx === activePassageIdx
+                      ? 'bg-[#d4a373] text-[#0d1117]'
+                      : 'ios-glass-soft text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  {allDone && <Check className="h-3.5 w-3.5" />}
+                  Passage {p.passageNumber} · {answeredCount}/{p.questions.length}
+                </button>
+              );
+            })}
+          </div>
+          <span className="font-mono text-[11px] text-slate-400">
+            Total {totalAnswered}/{allQuestions.length} dijawab
+          </span>
         </div>
       )}
 
@@ -402,21 +433,63 @@ export function ReadingModule({
             aiExplanations={aiExplanations}
           />
 
-          {!submitted && (
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                disabled={loadingReview}
-                onClick={handleSubmit}
-                className="rounded-2xl bg-[#d4a373] px-5 py-2.5 text-xs font-semibold text-[#0d1117] transition hover:brightness-110 disabled:opacity-60 sm:text-sm"
-              >
-                {loadingReview
-                  ? 'Analyzing...'
-                  : fullMock
-                    ? 'Submit Reading & Next Section'
-                    : 'Check & Explain Answers'}
-              </button>
+          {!submitted ? (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+              {activePassageIdx < test.passages.length - 1 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSubmit}
+                    className="rounded-2xl border border-white/15 px-4 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/10"
+                  >
+                    Check Answers Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivePassageIdx(activePassageIdx + 1)}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-[#d4a373] px-5 py-2.5 text-xs font-semibold text-[#0d1117] transition hover:brightness-110 sm:text-sm"
+                  >
+                    Lanjut ke Passage {test.passages[activePassageIdx + 1].passageNumber}
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </>
+              ) : (
+                <div className="ml-auto">
+                  <button
+                    type="button"
+                    onClick={handleSubmit}
+                    className="rounded-2xl bg-[#d4a373] px-5 py-2.5 text-xs font-semibold text-[#0d1117] transition hover:brightness-110 sm:text-sm"
+                  >
+                    {fullMock ? 'Submit Reading & Next Section' : 'Check Answers (Instant)'}
+                  </button>
+                </div>
+              )}
             </div>
+          ) : (
+            !fullMock &&
+            scoreInfo.correct < scoreInfo.total &&
+            !aiExplained && (
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
+                <span className="text-[11px] text-slate-400">
+                  Model: {settings.graderModel || settings.generatorModel}
+                </span>
+                <button
+                  type="button"
+                  disabled={loadingReview}
+                  onClick={handleExplainWithAI}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[#8f74c2]/45 bg-[#8f74c2]/15 px-4 py-2 text-xs font-semibold text-[#b59ce6] transition hover:bg-[#8f74c2]/25 disabled:opacity-50"
+                >
+                  {loadingReview ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {loadingReview
+                    ? 'Analyzing Mistakes...'
+                    : `Explain ${scoreInfo.total - scoreInfo.correct} Mistakes with AI`}
+                </button>
+              </div>
+            )
           )}
         </div>
       </div>

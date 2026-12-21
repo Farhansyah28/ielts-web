@@ -152,12 +152,12 @@ export default function HomePage() {
 
   const latestBands = useMemo(() => {
     const findLatest = (mod: ModuleType) =>
-      history.find((h) => h.module === mod)?.band;
+      history.find((h) => h.module === mod && h.band > 0)?.band;
     const l = findLatest('listening');
     const r = findLatest('reading');
     const w = findLatest('writing');
     const s = findLatest('speaking');
-    const valid = [l, r, w, s].filter((v): v is number => typeof v === 'number');
+    const valid = [l, r, w, s].filter((v): v is number => typeof v === 'number' && v > 0);
     return {
       listening: l,
       reading: r,

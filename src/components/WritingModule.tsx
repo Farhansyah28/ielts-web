@@ -165,6 +165,33 @@ export function WritingModule({
   const currentSnapshot = `${task1Text}::${task2Text}`;
   const isAlreadyGradedUnchanged = Boolean(feedback && gradedSnapshot === currentSnapshot);
 
+  const handleSaveWithoutAI = () => {
+    setErrorMsg('');
+    if (!task1Text.trim() && !task2Text.trim()) {
+      setErrorMsg('Isi minimal Task 1 atau Task 2 terlebih dahulu.');
+      return;
+    }
+    const summary = `Self-practice (T1 ${w1}w · T2 ${w2}w)`;
+    if (fullMock && onMockComplete) {
+      saveWritingDraft(test.id, '', '');
+      onMockComplete(0, summary);
+      return;
+    }
+    addAttemptRecord({
+      testId: test.id,
+      module: 'writing',
+      mode,
+      title: test.title,
+      band: 0,
+      summary,
+      reviewText: `Disimpan tanpa penilaian AI.\n\nTask 1 (${w1} words):\n${task1Text.trim() || '(Empty)'}\n\nTask 2 (${w2} words):\n${task2Text.trim() || '(Empty)'}`,
+    });
+    setCompletedMap(getCompletedTestMap());
+    saveWritingDraft(test.id, '', '');
+    onDataChanged();
+    setInLobby(true);
+  };
+
   const handleGrade = async () => {
     setErrorMsg('');
     const hasT1 = task1Text.trim().length > 0;
@@ -524,15 +551,19 @@ export function WritingModule({
                 : 'Buka AI di Settings untuk koreksi otomatis'}
             </span>
             <div className="flex flex-wrap gap-2">
-              {fullMock && !isAIReady(settings) && onMockComplete && (
-                <button
-                  type="button"
-                  onClick={() => onMockComplete(0, `Offline draft (${w1}w + ${w2}w)`)}
-                  className="rounded-2xl bg-white/10 px-4 py-2.5 text-xs font-medium text-slate-200 hover:bg-white/20"
-                >
-                  Skip AI Grade & Continue
-                </button>
-              )}
+              {(!isAIReady(settings) || Boolean(errorMsg)) &&
+                !feedback &&
+                (task1Text.trim() || task2Text.trim()) && (
+                  <button
+                    type="button"
+                    onClick={handleSaveWithoutAI}
+                    className="rounded-2xl bg-white/10 px-4 py-2.5 text-xs font-medium text-slate-200 hover:bg-white/20"
+                  >
+                    {fullMock && onMockComplete
+                      ? 'Skip AI Grade & Continue'
+                      : 'Save Practice Without AI'}
+                  </button>
+                )}
               {activeTask === 1 && !fullMock ? (
                 <>
                   <button
