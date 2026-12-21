@@ -43,6 +43,7 @@ import {
 import { AILoadingOverlay } from './AILoadingOverlay';
 import { ExerciseLobby } from './ExerciseLobby';
 import { ObjectiveQuestions } from './ObjectiveQuestions';
+import { TestReadyModal } from './TestReadyModal';
 
 interface ListeningModuleProps {
   settings: AISettings;
@@ -67,6 +68,7 @@ export function ListeningModule({
     Record<string, { attempts: number; bestBand: number }>
   >({});
   const [inLobby, setInLobby] = useState(!fullMock);
+  const [readyToStart, setReadyToStart] = useState(false);
   const [activePartIdx, setActivePartIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -100,12 +102,12 @@ export function ListeningModule({
   }, []);
 
   useEffect(() => {
-    if (inLobby || submitted || loadingReview) return;
+    if (inLobby || !readyToStart || submitted || loadingReview) return;
     const id = window.setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [inLobby, submitted, loadingReview, test.id]);
+  }, [inLobby, readyToStart, submitted, loadingReview, test.id]);
 
   const currentPart: ListeningPart = test.parts[activePartIdx] || test.parts[0];
   const allQuestions = useMemo(
@@ -190,6 +192,7 @@ export function ListeningModule({
       setAiExplained(false);
       setAiExplanations({});
       setSecondsLeft(fullMock ? 30 * 60 : 15 * 60);
+      setReadyToStart(false);
       setInLobby(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal generate Listening.');
@@ -352,6 +355,7 @@ export function ListeningModule({
           setAiExplained(false);
           setAiExplanations({});
           setSecondsLeft(15 * 60);
+          setReadyToStart(false);
           setInLobby(false);
         }}
         topicHint={topicHint}
@@ -385,6 +389,28 @@ export function ListeningModule({
       <AILoadingOverlay
         visible={loadingReview}
         taskLabel="Checking answers & analyzing mistakes with AI..."
+      />
+      <TestReadyModal
+        visible={!readyToStart && !submitted}
+        moduleLabel="IELTS Listening"
+        title={test.title}
+        durationLabel={fullMock ? '30 min' : '15 min'}
+        rules={[
+          `${test.parts.length} Parts · ${allQuestions.length} soal total.`,
+          examStrictPlayOnce
+            ? 'Mode Play-once aktif: audio tiap Part hanya diputar 1x.'
+            : 'Mode latihan: audio dapat diputar ulang & atur kecepatan.',
+          'Tekan Play di Audio Deck untuk mengaktifkan suara di Safari.',
+        ]}
+        onStart={() => setReadyToStart(true)}
+        onBack={
+          fullMock
+            ? undefined
+            : () => {
+                handleStopAudio();
+                setInLobby(true);
+              }
+        }
       />
       {/* Top Control Bento Bar */}
       <div className="ios-glass rounded-3xl p-4 sm:p-5">

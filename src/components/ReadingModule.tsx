@@ -31,6 +31,7 @@ import { ArrowLeft, BookOpen } from 'lucide-react';
 import { AILoadingOverlay } from './AILoadingOverlay';
 import { ExerciseLobby } from './ExerciseLobby';
 import { ObjectiveQuestions } from './ObjectiveQuestions';
+import { TestReadyModal } from './TestReadyModal';
 
 interface ReadingModuleProps {
   settings: AISettings;
@@ -57,6 +58,7 @@ export function ReadingModule({
     Record<string, { attempts: number; bestBand: number }>
   >({});
   const [inLobby, setInLobby] = useState(!fullMock);
+  const [readyToStart, setReadyToStart] = useState(false);
   const test =
     customTest && customTest.mode === mode
       ? customTest
@@ -82,12 +84,12 @@ export function ReadingModule({
   }, [mode]);
 
   useEffect(() => {
-    if (inLobby || submitted || loadingReview) return;
+    if (inLobby || !readyToStart || submitted || loadingReview) return;
     const id = window.setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [inLobby, submitted, loadingReview, test.id]);
+  }, [inLobby, readyToStart, submitted, loadingReview, test.id]);
 
   const currentPassage = test.passages[activePassageIdx] || test.passages[0];
   const allQuestions = useMemo(
@@ -120,6 +122,7 @@ export function ReadingModule({
       setSubmitted(false);
       setAiExplanations({});
       setSecondsLeft(fullMock ? 60 * 60 : 20 * 60);
+      setReadyToStart(false);
       setInLobby(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal generate Reading.');
@@ -267,6 +270,7 @@ export function ReadingModule({
           setSubmitted(false);
           setAiExplanations({});
           setSecondsLeft(20 * 60);
+          setReadyToStart(false);
           setInLobby(false);
         }}
         topicHint={topicHint}
@@ -284,6 +288,19 @@ export function ReadingModule({
       <AILoadingOverlay
         visible={loadingReview}
         taskLabel="Checking answers & fetching AI passage evidence..."
+      />
+      <TestReadyModal
+        visible={!readyToStart && !submitted}
+        moduleLabel={`${mode === 'academic' ? 'Academic' : 'General Training'} Reading`}
+        title={test.title}
+        durationLabel={fullMock ? '60 min' : '20 min'}
+        rules={[
+          `${test.passages.length} Passage · ${allQuestions.length} soal total.`,
+          'Perhatikan kata kunci & parafrase antara bacaan dan pertanyaan.',
+          'Untuk True/False/Not Given, bedakan False (bertentangan) dan Not Given (tidak disebut).',
+        ]}
+        onStart={() => setReadyToStart(true)}
+        onBack={fullMock ? undefined : () => setInLobby(true)}
       />
       <div className="ios-glass rounded-3xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
