@@ -104,7 +104,10 @@ export async function callAI(
   }
 ): Promise<string> {
   if (!isAIReady(settings)) {
-    throw new Error('AI belum aktif. Buka Settings untuk masukkan Passcode atau API Key.');
+    await getServerAIStatus();
+    if (!isAIReady(settings)) {
+      throw new Error('AI belum aktif. Buka Settings untuk masukkan Passcode atau API Key.');
+    }
   }
   const model = options?.useGrader
     ? settings.graderModel || settings.generatorModel
@@ -274,7 +277,10 @@ async function callJsonAI<T>(
 
 export async function fetchAvailableModels(settings: AISettings): Promise<string[]> {
   if (!isAIReady(settings)) {
-    throw new Error('AI belum aktif. Isi Base URL & API Key atau unlock Passcode.');
+    await getServerAIStatus();
+    if (!isAIReady(settings)) {
+      throw new Error('AI belum aktif. Isi Base URL & API Key atau unlock Passcode.');
+    }
   }
   const res = await fetch('/api/ai', {
     method: 'POST',

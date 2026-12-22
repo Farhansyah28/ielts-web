@@ -51,6 +51,9 @@ export function SettingsModal({
   const [passcode, setPasscode] = useState('');
   const [unlocking, setUnlocking] = useState(false);
   const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [showByokOverride, setShowByokOverride] = useState(
+    Boolean(settings.apiKey.trim())
+  );
 
   useEffect(() => {
     getServerAIStatus().then(setServerStatus);
@@ -264,27 +267,62 @@ export function SettingsModal({
             </div>
           )}
 
-          <label className="block space-y-1">
-            <span className="text-xs text-slate-300">OpenAI-Compatible Base URL</span>
-            <input
-              type="url"
-              value={form.baseUrl}
-              onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
-              placeholder="https://api.nusagate.com/v1"
-              className="w-full rounded-xl border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#d4a373]"
-            />
-          </label>
+          {serverStatus.unlocked && !showByokOverride ? (
+            <div className="ios-glass-soft flex flex-wrap items-center justify-between gap-2 rounded-2xl border-[#68a37d]/30 px-3.5 py-2.5 text-xs">
+              <span className="text-[#9ae6b4]">
+                Memakai Server AI Key (API Key pribadi tidak perlu diisi).
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowByokOverride(true)}
+                className="text-[11px] font-medium text-slate-300 underline hover:text-white"
+              >
+                Pakai API Key sendiri (opsional)
+              </button>
+            </div>
+          ) : (
+            <>
+              {serverStatus.unlocked && (
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Override BYOK (opsional — kosongkan API Key untuk pakai Server Key)</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForm((prev) => ({ ...prev, apiKey: '' }));
+                      setShowByokOverride(false);
+                    }}
+                    className="font-medium text-[#9ae6b4] hover:underline"
+                  >
+                    Pakai Server AI Key
+                  </button>
+                </div>
+              )}
 
-          <label className="block space-y-1">
-            <span className="text-xs text-slate-300">API Key (disimpan lokal di browser)</span>
-            <input
-              type="password"
-              value={form.apiKey}
-              onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
-              placeholder="sk-..."
-              className="w-full rounded-xl border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#d4a373]"
-            />
-          </label>
+              <label className="block space-y-1">
+                <span className="text-xs text-slate-300">OpenAI-Compatible Base URL</span>
+                <input
+                  type="url"
+                  value={form.baseUrl}
+                  onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
+                  placeholder="https://api.nusagate.com/v1"
+                  className="w-full rounded-xl border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#d4a373]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs text-slate-300">
+                  API Key (disimpan lokal di browser)
+                </span>
+                <input
+                  type="password"
+                  value={form.apiKey}
+                  onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
+                  placeholder="sk-..."
+                  className="w-full rounded-xl border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white outline-none focus:border-[#d4a373]"
+                />
+              </label>
+            </>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             {(
