@@ -529,3 +529,29 @@ export async function syncFromServer(): Promise<{ synced: boolean }> {
     return { synced: false };
   }
 }
+
+/** Load an in-progress practice draft for a specific module and test ID. */
+export function loadModuleDraft<T>(module: string, testId: string): T | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`ielts_draft_${module}_${testId}`);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Persist or clear (when data is null) an in-progress practice draft. */
+export function saveModuleDraft<T>(module: string, testId: string, data: T | null): void {
+  if (typeof window === 'undefined') return;
+  const key = `ielts_draft_${module}_${testId}`;
+  try {
+    if (data === null) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, JSON.stringify(data));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}

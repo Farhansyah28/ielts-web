@@ -76,6 +76,21 @@ export default function HomePage() {
   const [mode, setMode] = useState<ExamMode>('academic');
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [view, setView] = useState<ActiveView>('home');
+
+  const changeView = useCallback((nextView: ActiveView) => {
+    setView(nextView);
+    if (typeof window !== 'undefined') {
+      try {
+        if (nextView === 'mock') {
+          window.sessionStorage.removeItem('ielts_active_view');
+        } else {
+          window.sessionStorage.setItem('ielts_active_view', nextView);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
   const [history, setHistory] = useState<AttemptRecord[]>([]);
   const [vocab, setVocab] = useState<VocabEntry[]>([]);
   const [mistakes, setMistakes] = useState<MistakeEntry[]>([]);
@@ -116,6 +131,20 @@ export default function HomePage() {
     setActivity(getStudyActivity());
     setAiReady(isAIReady(loadedSettings));
     setShowWizard(!loadOnboarded());
+    try {
+      const savedView = window.sessionStorage.getItem('ielts_active_view') as ActiveView | null;
+      if (
+        savedView === 'home' ||
+        savedView === 'listening' ||
+        savedView === 'reading' ||
+        savedView === 'writing' ||
+        savedView === 'speaking'
+      ) {
+        setView(savedView);
+      }
+    } catch {
+      // Ignore storage errors
+    }
   }, []);
 
   const refreshData = useCallback(() => {
@@ -313,7 +342,7 @@ export default function HomePage() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setView(item.id)}
+                    onClick={() => changeView(item.id)}
                     className={`flex w-full items-center justify-between rounded-2xl px-3 py-2.5 text-left transition ${
                       active
                         ? 'border border-white/15 bg-white/10 text-white shadow-sm'
@@ -462,7 +491,7 @@ export default function HomePage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setView(item.id)}
+                  onClick={() => changeView(item.id)}
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                     active
                       ? 'bg-[#d4a574] text-[#0c0f14]'
@@ -531,7 +560,7 @@ export default function HomePage() {
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => setView('mock')}
+                      onClick={() => changeView('mock')}
                       className="inline-flex items-center gap-2 rounded-2xl bg-[#d4a574] px-5 py-3 text-xs font-semibold text-[#0c0f14] transition hover:brightness-110 sm:text-sm"
                     >
                       <PlayCircle className="h-4 w-4" />
@@ -718,7 +747,7 @@ export default function HomePage() {
                   <button
                     key={card.id}
                     type="button"
-                    onClick={() => setView(card.id)}
+                    onClick={() => changeView(card.id)}
                     className={`ios-glass group flex flex-col justify-between rounded-[26px] border-t-2 p-5 text-left transition duration-200 hover:-translate-y-0.5 md:col-span-6 xl:col-span-3 ${card.tint}`}
                   >
                     <div>
@@ -789,7 +818,7 @@ export default function HomePage() {
                         <button
                           key={mod}
                           type="button"
-                          onClick={() => setView(mod)}
+                          onClick={() => changeView(mod)}
                           className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium capitalize transition ${
                             doneToday
                               ? 'bg-[#68a37d]/20 text-[#9ae6b4]'
@@ -912,7 +941,7 @@ export default function HomePage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => setView(coachAdvice.focusModule)}
+                          onClick={() => changeView(coachAdvice.focusModule)}
                           className="rounded-lg bg-[#8f74c2]/20 px-2 py-0.5 font-semibold text-[#b59ce6] hover:bg-[#8f74c2]/30"
                         >
                           Latihan →
@@ -1041,7 +1070,7 @@ export default function HomePage() {
               mode={mode}
               onModeChange={handleToggleMode}
               onDataChanged={refreshData}
-              onExit={() => setView('home')}
+              onExit={() => changeView('home')}
             />
           )}
         </main>

@@ -24,8 +24,10 @@ import {
   addMistakeEntries,
   addVocabEntries,
   getCompletedTestMap,
+  loadModuleDraft,
   loadSavedTests,
   saveGeneratedTest,
+  saveModuleDraft,
 } from '@/lib/storage';
 import {
   AISettings,
@@ -114,6 +116,11 @@ export function SpeakingModule({
   useEffect(() => {
     draftRef.current = draftAnswer;
   }, [draftAnswer]);
+
+  useEffect(() => {
+    if (!started || feedback || fullMock) return;
+    saveModuleDraft('speaking', test.id, { turns, part, qIndex, draftAnswer });
+  }, [started, feedback, fullMock, test.id, turns, part, qIndex, draftAnswer]);
 
   useEffect(() => {
     if (part !== 2 || prepLeft <= 0) return;
@@ -241,6 +248,7 @@ export function SpeakingModule({
   const startInterview = () => {
     stopMicCapture(true);
     setDraftAnswer('');
+    saveModuleDraft('speaking', test.id, null);
     unlockSpeech();
     const opener = `Good afternoon. Welcome to the Edinburgh IELTS Speaking room. Let's start with Part 1 about ${test.part1.topic}. ${test.part1.questions[0]}`;
     setStarted(true);
@@ -306,6 +314,7 @@ export function SpeakingModule({
     unlockSpeech();
     stopMicCapture(true);
     setDraftAnswer('');
+    saveModuleDraft('speaking', test.id, null);
 
     const updatedTurns: SpeakingTurn[] = [
       ...turns,
@@ -380,6 +389,7 @@ export function SpeakingModule({
       setTest(next);
       setStarted(false);
       setTurns([]);
+      saveModuleDraft('speaking', next.id, null);
       setUsedOfflineGrader(false);
       setFeedback(null);
       setPart(1);
@@ -413,6 +423,7 @@ export function SpeakingModule({
     }
     stopMicCapture(true);
     setDraftAnswer('');
+    saveModuleDraft('speaking', test.id, null);
     const summary = `Self-practice (${candidateCount} turns)`;
     if (fullMock && onMockComplete) {
       onMockComplete(0, summary);
@@ -461,6 +472,7 @@ export function SpeakingModule({
       setDraftAnswer('');
     }
     setLoadingGrade(true);
+    saveModuleDraft('speaking', test.id, null);
     try {
       let result: SpeakingFeedback;
       let offline = false;
@@ -552,11 +564,27 @@ export function SpeakingModule({
         }}
         onStartSelected={() => {
           stopSpeaking();
-          setStarted(false);
-          setTurns([]);
+          const draft = loadModuleDraft<{
+            turns: SpeakingTurn[];
+            part: 1 | 2 | 3;
+            qIndex: number;
+            draftAnswer: string;
+          }>('speaking', test.id);
+          if (draft && draft.turns.length > 0) {
+            setStarted(true);
+            setTurns(draft.turns);
+            setPart(draft.part);
+            setQIndex(draft.qIndex);
+            setDraftAnswer(draft.draftAnswer || '');
+          } else {
+            setStarted(false);
+            setTurns([]);
+            setPart(1);
+            setQIndex(0);
+            setDraftAnswer('');
+          }
+          setUsedOfflineGrader(false);
           setFeedback(null);
-          setPart(1);
-          setQIndex(0);
           setInLobby(false);
         }}
         topicHint={topicHint}

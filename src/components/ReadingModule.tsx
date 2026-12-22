@@ -17,9 +17,11 @@ import {
   addMistakeEntries,
   addVocabEntries,
   getCompletedTestMap,
+  loadModuleDraft,
   loadSavedTests,
   recordQuestionStats,
   saveGeneratedTest,
+  saveModuleDraft,
 } from '@/lib/storage';
 import {
   AISettings,
@@ -108,6 +110,7 @@ export function ReadingModule({
 
   const handleGenerate = async () => {
     setErrorMsg('');
+    saveModuleDraft('reading', test.id, null);
     setLoadingGen(true);
     try {
       const next = await generateReadingTest(settings, mode, {
@@ -120,6 +123,7 @@ export function ReadingModule({
       setCustomTest(next);
       setActivePassageIdx(0);
       setAnswers({});
+      saveModuleDraft('reading', next.id, null);
       setSubmitted(false);
       setAiExplained(false);
       setAiExplanations({});
@@ -149,6 +153,7 @@ export function ReadingModule({
       return;
     }
     setErrorMsg('');
+    saveModuleDraft('reading', test.id, null);
 
     recordQuestionStats(
       allQuestions.map((q) => ({
@@ -193,6 +198,7 @@ export function ReadingModule({
       return;
     }
     setErrorMsg('');
+    saveModuleDraft('reading', test.id, null);
     setLoadingReview(true);
     try {
       const passageDump = test.passages
@@ -283,8 +289,12 @@ export function ReadingModule({
           if (hit) setCustomTest(hit);
         }}
         onStartSelected={() => {
-          setActivePassageIdx(0);
-          setAnswers({});
+          const draft = loadModuleDraft<{
+            answers: Record<string, string>;
+            activePassageIdx: number;
+          }>('reading', test.id);
+          setActivePassageIdx(draft?.activePassageIdx ?? 0);
+          setAnswers(draft?.answers ?? {});
           setSubmitted(false);
           setAiExplained(false);
           setAiExplanations({});
@@ -378,7 +388,12 @@ export function ReadingModule({
                 <button
                   key={p.passageNumber}
                   type="button"
-                  onClick={() => setActivePassageIdx(idx)}
+                  onClick={() => {
+                    setActivePassageIdx(idx);
+                    if (!submitted && !fullMock) {
+                      saveModuleDraft('reading', test.id, { answers, activePassageIdx: idx });
+                    }
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-2 text-xs font-semibold transition ${
                     idx === activePassageIdx
                       ? 'bg-[#d4a373] text-[#0d1117]'
@@ -428,7 +443,13 @@ export function ReadingModule({
           <ObjectiveQuestions
             questions={currentPassage.questions}
             answers={answers}
-            onChange={(qId, val) => setAnswers((prev) => ({ ...prev, [qId]: val }))}
+            onChange={(qId, val) => {
+              const next = { ...answers, [qId]: val };
+              setAnswers(next);
+              if (!submitted && !fullMock) {
+                saveModuleDraft('reading', test.id, { answers: next, activePassageIdx });
+              }
+            }}
             submitted={submitted}
             aiExplanations={aiExplanations}
           />

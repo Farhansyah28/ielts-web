@@ -18,9 +18,11 @@ import {
   addMistakeEntries,
   addVocabEntries,
   getCompletedTestMap,
+  loadModuleDraft,
   loadSavedTests,
   recordQuestionStats,
   saveGeneratedTest,
+  saveModuleDraft,
 } from '@/lib/storage';
 import {
   AISettings,
@@ -43,6 +45,7 @@ import {
 import { AILoadingOverlay } from './AILoadingOverlay';
 import { ExerciseLobby } from './ExerciseLobby';
 import { ObjectiveQuestions } from './ObjectiveQuestions';
+import { ScratchpadDrawer } from './ScratchpadDrawer';
 import { TestReadyModal } from './TestReadyModal';
 
 interface ListeningModuleProps {
@@ -168,6 +171,9 @@ export function ListeningModule({
     if (idx === activePartIdx) return;
     handleStopAudio();
     setActivePartIdx(idx);
+    if (!submitted && !fullMock) {
+      saveModuleDraft('listening', test.id, { answers, activePartIdx: idx });
+    }
     window.requestAnimationFrame(() => {
       questionsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
@@ -186,6 +192,7 @@ export function ListeningModule({
       setTest(next);
       setActivePartIdx(0);
       setAnswers({});
+      saveModuleDraft('listening', next.id, null);
       setSubmitted(false);
       setPlayedParts({});
       setShowTranscript(false);
@@ -218,6 +225,7 @@ export function ListeningModule({
     }
     handleStopAudio();
     setErrorMsg('');
+    saveModuleDraft('listening', test.id, null);
 
     recordQuestionStats(
       allQuestions.map((q) => ({
@@ -347,8 +355,12 @@ export function ListeningModule({
         }}
         onStartSelected={() => {
           handleStopAudio();
-          setActivePartIdx(0);
-          setAnswers({});
+          const draft = loadModuleDraft<{
+            answers: Record<string, string>;
+            activePartIdx: number;
+          }>('listening', test.id);
+          setActivePartIdx(draft?.activePartIdx ?? 0);
+          setAnswers(draft?.answers ?? {});
           setSubmitted(false);
           setPlayedParts({});
           setShowTranscript(false);
@@ -629,7 +641,13 @@ export function ListeningModule({
           <ObjectiveQuestions
             questions={currentPart.questions}
             answers={answers}
-            onChange={(qId, val) => setAnswers((prev) => ({ ...prev, [qId]: val }))}
+            onChange={(qId, val) => {
+              const next = { ...answers, [qId]: val };
+              setAnswers(next);
+              if (!submitted && !fullMock) {
+                saveModuleDraft('listening', test.id, { answers: next, activePartIdx });
+              }
+            }}
             submitted={submitted}
             aiExplanations={aiExplanations}
           />
@@ -694,6 +712,8 @@ export function ListeningModule({
           )}
         </div>
       </div>
+
+      <ScratchpadDrawer testId={test.id} />
     </div>
   );
 }
