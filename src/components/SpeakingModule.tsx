@@ -8,6 +8,7 @@ import {
   isAIReady,
 } from '@/lib/ai-client';
 import { formatDuration } from '@/lib/ielts';
+import { evaluateSpeakingOffline } from '@/lib/offline-grader';
 import {
   createSpeechRecognizer,
   isSpeechRecognitionSupported,
@@ -82,6 +83,7 @@ export function SpeakingModule({
   const [loadingGen, setLoadingGen] = useState(false);
   const [loadingReply, setLoadingReply] = useState(false);
   const [loadingGrade, setLoadingGrade] = useState(false);
+  const [usedOfflineGrader, setUsedOfflineGrader] = useState(false);
   const [feedback, setFeedback] = useState<SpeakingFeedback | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -244,6 +246,7 @@ export function SpeakingModule({
     setStarted(true);
     setPart(1);
     setQIndex(0);
+    setUsedOfflineGrader(false);
     setFeedback(null);
     setTurns([{ role: 'examiner', part: 1, text: opener, timestamp: Date.now() }]);
     speakText(opener);
@@ -377,6 +380,7 @@ export function SpeakingModule({
       setTest(next);
       setStarted(false);
       setTurns([]);
+      setUsedOfflineGrader(false);
       setFeedback(null);
       setPart(1);
       setQIndex(0);
@@ -458,10 +462,25 @@ export function SpeakingModule({
     }
     setLoadingGrade(true);
     try {
-      const result = await gradeSpeakingSession(settings, test, turnsToGrade);
+      let result: SpeakingFeedback;
+      let offline = false;
+      if (isAIReady(settings)) {
+        try {
+          result = await gradeSpeakingSession(settings, test, turnsToGrade);
+        } catch {
+          result = evaluateSpeakingOffline(turnsToGrade);
+          offline = true;
+          setErrorMsg('AI tidak merespons / offline — nilai dihitung otomatis dengan Offline Estimator.');
+        }
+      } else {
+        result = evaluateSpeakingOffline(turnsToGrade);
+        offline = true;
+      }
+
+      setUsedOfflineGrader(offline);
       setFeedback(result);
 
-      const summary = `Fluency ${result.criteria.fluency.toFixed(1)} · Lexical ${result.criteria.lexical.toFixed(1)} · Grammar ${result.criteria.grammar.toFixed(1)}`;
+      const summary = `${offline ? 'Offline Est. · ' : ''}Fluency ${result.criteria.fluency.toFixed(1)} · Lexical ${result.criteria.lexical.toFixed(1)} · Grammar ${result.criteria.grammar.toFixed(1)}`;
       if (!onMockComplete) {
         addAttemptRecord({
           testId: test.id,
@@ -488,8 +507,6 @@ export function SpeakingModule({
       if (onMockComplete) {
         onMockComplete(result.overallBand, summary);
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menilai Speaking.');
     } finally {
       setLoadingGrade(false);
     }
@@ -828,6 +845,14 @@ export function SpeakingModule({
 
       {feedback && (
         <div ref={feedbackRef} className="ios-glass space-y-4 rounded-3xl p-5 sm:p-6">
+          {usedOfflineGrader && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#d4a373]/30 bg-[#d4a373]/10 px-3.5 py-2 text-xs text-[#d4a373]">
+              <span className="font-semibold">Offline Heuristic Estimate (Non-AI)</span>
+              <span className="text-[11px] text-slate-300">
+                Dihitung lokal dari kelancaran, variasi kosakata & pola grammar.
+              </span>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="ios-glass-soft rounded-2xl p-3 text-center">
               <p className="text-[11px] text-slate-400">Estimated Band</p>

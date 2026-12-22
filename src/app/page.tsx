@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
+import type { EdinburghWeatherPayload } from '@/app/api/weather/route';
 import { EdinburghBackdrop } from '@/components/EdinburghBackdrop';
 import { ListeningModule } from '@/components/ListeningModule';
 import { MockTestRunner } from '@/components/MockTestRunner';
@@ -53,7 +55,6 @@ import {
   BookMarked,
   BookOpen,
   Check,
-  Compass,
   Flame,
   Headphones,
   LayoutGrid,
@@ -98,6 +99,7 @@ export default function HomePage() {
   const [coachAdvice, setCoachAdvice] = useState<CoachAdvice | null>(null);
   const [loadingCoach, setLoadingCoach] = useState(false);
   const [coachError, setCoachError] = useState('');
+  const [edinburghWeather, setEdinburghWeather] = useState<EdinburghWeatherPayload | null>(null);
 
   const applyLocalState = useCallback(() => {
     const savedTheme = loadTheme();
@@ -277,7 +279,7 @@ export default function HomePage() {
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden px-3 py-3 pb-[max(3.5rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-5 lg:px-6">
-      <EdinburghBackdrop />
+      <EdinburghBackdrop onWeatherChange={setEdinburghWeather} />
 
       <div className="mx-auto flex w-full max-w-[1640px] flex-col gap-4 lg:flex-row lg:items-start lg:gap-5">
         {/* Desktop Left Glass Rail */}
@@ -285,9 +287,13 @@ export default function HomePage() {
           <div className="space-y-5">
             {/* Crest */}
             <div className="flex items-center gap-3 px-1">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#d4a574]/40 bg-[#d4a574]/15 text-[#d4a574]">
-                <Compass className="h-5 w-5" />
-              </div>
+              <Image
+                src="/logo.png"
+                alt="Edinburgh IELTS Studio"
+                width={40}
+                height={40}
+                className="h-10 w-10 rounded-2xl border border-[#d4a574]/40 object-cover"
+              />
               <div className="min-w-0">
                 <p className="truncate font-serif text-lg font-semibold leading-tight text-[#f4f1ea]">
                   {settings.learnerName ? `${settings.learnerName}’s Desk` : 'Edinburgh IELTS'}
@@ -394,9 +400,13 @@ export default function HomePage() {
         <header className="ios-glass flex flex-col gap-3 rounded-3xl p-3.5 lg:hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#d4a574]/40 bg-[#d4a574]/15 text-[#d4a574]">
-                <Compass className="h-4 w-4" />
-              </div>
+              <Image
+                src="/logo.png"
+                alt="Edinburgh IELTS Studio"
+                width={36}
+                height={36}
+                className="h-9 w-9 rounded-xl border border-[#d4a574]/40 object-cover"
+              />
               <div>
                 <p className="text-[10px] uppercase tracking-[0.16em] text-[#d4a574]">
                   Edinburgh Studio
@@ -475,9 +485,23 @@ export default function HomePage() {
               <section className="ios-glass relative overflow-hidden rounded-[28px] p-6 sm:p-7 md:col-span-7 xl:col-span-8">
                 <div className="relative z-10 flex h-full flex-col justify-between gap-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center rounded-full border border-[#d4a574]/30 bg-[#d4a574]/10 px-3 py-1 text-[11px] font-medium text-[#d4a574]">
-                      {mode === 'academic' ? 'IELTS Academic' : 'IELTS General Training'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d4a574]/30 bg-[#d4a574]/10 px-3 py-1 text-[11px] font-medium text-[#d4a574]">
+                        <Image
+                          src="/logo.png"
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="h-4 w-4 rounded object-cover"
+                        />
+                        {mode === 'academic' ? 'IELTS Academic' : 'IELTS General Training'}
+                      </span>
+                      {edinburghWeather && (
+                        <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] text-slate-300">
+                          Edinburgh{typeof edinburghWeather.tempC === 'number' ? ` · ${edinburghWeather.tempC}°C` : ''} · {edinburghWeather.label}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-[11px] font-mono text-slate-400">
                       {starterCounts.listening +
                         starterCounts.reading +
