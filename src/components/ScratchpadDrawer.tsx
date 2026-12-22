@@ -27,6 +27,9 @@ interface ScratchpadDraft {
   notes: string;
 }
 
+const CANVAS_SIZE = 1200;
+const CANVAS_DPR = 2;
+
 const INK_COLORS = [
   { label: 'Slate Ink', value: '#171c24' },
   { label: 'Edinburgh Blue', value: '#255890' },
@@ -60,6 +63,8 @@ export function ScratchpadDrawer({ testId }: ScratchpadDrawerProps) {
   const pinchDistRef = useRef(0);
   const pinchMidRef = useRef<{ x: number; y: number } | null>(null);
   const isDrawingRef = useRef(false);
+  const lastPtRef = useRef<{ x: number; y: number } | null>(null);
+  const midPtRef = useRef<{ x: number; y: number } | null>(null);
   const historyRef = useRef<string[]>([]);
 
   useEffect(() => {
@@ -86,12 +91,15 @@ export function ScratchpadDrawer({ testId }: ScratchpadDrawerProps) {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!dataUrl) return;
     const img = new Image();
     img.onload = () => {
-      ctx.drawImage(img, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     };
     img.src = dataUrl;
   };
@@ -164,6 +172,7 @@ export function ScratchpadDrawer({ testId }: ScratchpadDrawerProps) {
     if (!canvas || !ctx) return;
     historyRef.current.push(canvas.toDataURL());
     if (historyRef.current.length > 15) historyRef.current.shift();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const next = [...pages];
     next[pageIdx] = '';
@@ -209,14 +218,18 @@ export function ScratchpadDrawer({ testId }: ScratchpadDrawerProps) {
     const r = stage.getBoundingClientRect();
     const x = (e.clientX - r.left) / zoomRef.current;
     const y = (e.clientY - r.top) / zoomRef.current;
+    lastPtRef.current = { x, y };
+    midPtRef.current = { x, y };
 
+    const width = tool === 'eraser' ? 20 : e.pressure > 0 ? 1.5 + e.pressure * 2.1 : 2.3;
+    ctx.setTransform(CANVAS_DPR, 0, 0, CANVAS_DPR, 0, 0);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = tool === 'eraser' ? 20 : e.pressure > 0 ? 1.6 + e.pressure * 2.2 : 2.5;
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(x, y);
+    ctx.arc(x, y, width / 2, 0, Math.PI * 2);
+    ctx.fill();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -254,10 +267,35 @@ export function ScratchpadDrawer({ testId }: ScratchpadDrawerProps) {
       }
       if (!isDrawingRef.current || !stageRef.current || !canvasRef.current) return;
       const ctx = canvasRef.current.getContext('2d');
-      if (!ctx) return;
+      if (!ctx || !lastPtRef.current || !midPtRef.current) return;
+
       const r = stageRef.current.getBoundingClientRect();
-      ctx.lineTo((e.clientX - r.left) / zoomRef.current, (e.clientY - r.top) / zoomRef.current);
-      ctx.stroke();
+      const coalesced = e.nativeEvent.getCoalescedEvents?.();
+      const events = coalesced && coalesced.length > 0 ? coalesced : [e.nativeEvent];
+
+      ctx.setTransform(CANVAS_DPR, 0, 0, CANVAS_DPR, 0, 0);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
+      ctx.strokeStyle = color;
+
+      for (const ev of events) {
+        const pt = {
+          x: (ev.clientX - r.left) / zoomRef.current,
+          y: (ev.clientY - r.top) / zoomRef.current,
+        };
+        const nextMid = {
+          x: (lastPtRef.current.x + pt.x) / 2,
+          y: (lastPtRef.current.y + pt.y) / 2,
+        };
+        ctx.lineWidth = tool === 'eraser' ? 20 : ev.pressure > 0 ? 1.5 + ev.pressure * 2.1 : 2.3;
+        ctx.beginPath();
+        ctx.moveTo(midPtRef.current.x, midPtRef.current.y);
+        ctx.quadraticCurveTo(lastPtRef.current.x, lastPtRef.current.y, nextMid.x, nextMid.y);
+        ctx.stroke();
+        lastPtRef.current = pt;
+        midPtRef.current = nextMid;
+      }
     }
   };
 
@@ -268,7 +306,22 @@ export function ScratchpadDrawer({ testId }: ScratchpadDrawerProps) {
       pinchMidRef.current = null;
     }
     if (pointersRef.current.size === 0 && isDrawingRef.current) {
+      const ctx = canvasRef.current?.getContext('2d');
+      if (
+        ctx &&
+        lastPtRef.current &&
+        midPtRef.current &&
+        (lastPtRef.current.x !== midPtRef.current.x || lastPtRef.current.y !== midPtRef.current.y)
+      ) {
+        ctx.setTransform(CANVAS_DPR, 0, 0, CANVAS_DPR, 0, 0);
+        ctx.beginPath();
+        ctx.moveTo(midPtRef.current.x, midPtRef.current.y);
+        ctx.lineTo(lastPtRef.current.x, lastPtRef.current.y);
+        ctx.stroke();
+      }
       isDrawingRef.current = false;
+      lastPtRef.current = null;
+      midPtRef.current = null;
       const updated = snapshotCurrentPage();
       persistDraft(updated, notes);
     }
@@ -510,8 +563,8 @@ export function ScratchpadDrawer({ testId }: ScratchpadDrawerProps) {
           >
             <canvas
               ref={canvasRef}
-              width={1200}
-              height={1200}
+              width={CANVAS_SIZE * CANVAS_DPR}
+              height={CANVAS_SIZE * CANVAS_DPR}
               className="block h-[1200px] w-[1200px] bg-[#fffdf8]"
               style={{
                 touchAction: 'none',
