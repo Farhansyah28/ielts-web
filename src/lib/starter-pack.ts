@@ -28,8 +28,19 @@ import {
   STARTER_SPEAKING,
   STARTER_SPEAKING_SETS,
 } from './packs/speaking';
+import { OFFICIAL_LISTENING_SETS, OFFICIAL_READING_SETS, OFFICIAL_SPEAKING_SETS, OFFICIAL_WRITING_SETS } from './packs/official';
 
 export const STARTER_LISTENING: ListeningTest = STARTER_LISTENING_SETS[0];
+
+/** Starter + official sample sets, shown together in the exercise lobby. */
+export const ALL_LISTENING_SETS: ListeningTest[] = [
+  ...STARTER_LISTENING_SETS,
+  ...OFFICIAL_LISTENING_SETS,
+];
+export const ALL_SPEAKING_SETS: SpeakingTest[] = [
+  ...STARTER_SPEAKING_SETS,
+  ...OFFICIAL_SPEAKING_SETS,
+];
 
 export {
   STARTER_LISTENING_SETS,
@@ -38,7 +49,8 @@ export {
 };
 
 export function getStarterReadingSets(mode: ExamMode): ReadingTest[] {
-  return mode === 'general' ? GENERAL_READING_SETS : ACADEMIC_READING_SETS;
+  const base = mode === 'general' ? GENERAL_READING_SETS : ACADEMIC_READING_SETS;
+  return [...base, ...OFFICIAL_READING_SETS.filter((s) => s.mode === mode)];
 }
 
 export function getStarterReading(mode: ExamMode): ReadingTest {
@@ -46,7 +58,8 @@ export function getStarterReading(mode: ExamMode): ReadingTest {
 }
 
 export function getStarterWritingSets(mode: ExamMode): WritingTest[] {
-  return mode === 'general' ? GENERAL_WRITING_SETS : ACADEMIC_WRITING_SETS;
+  const base = mode === 'general' ? GENERAL_WRITING_SETS : ACADEMIC_WRITING_SETS;
+  return [...base, ...OFFICIAL_WRITING_SETS.filter((s) => s.mode === mode)];
 }
 
 export function getStarterWriting(mode: ExamMode): WritingTest {
@@ -56,16 +69,34 @@ export function getStarterWriting(mode: ExamMode): WritingTest {
 export interface StarterMockBundle {
   index: number;
   isExclusive: boolean;
+  isOfficial?: boolean;
   listening: ListeningTest;
   reading: ReadingTest;
   writing: WritingTest;
   speaking: SpeakingTest;
 }
 
+/** Composite official listening: Cambridge recordings 1 (P1), 7 (P2) & 9 (P3). */
+function buildOfficialListening(): ListeningTest {
+  const byId = new Map(OFFICIAL_LISTENING_SETS.map((s) => [s.id, s]));
+  const rec1 = byId.get('official_listening_1_form_completion');
+  const rec7 = byId.get('official_listening_7_map_labelling');
+  const rec9 = byId.get('official_listening_9_short_answer_3');
+  if (!rec1 || !rec7 || !rec9) return STARTER_LISTENING_SETS[0];
+  return {
+    id: 'official_listening_mock',
+    title: 'Official Mock · Listening (3 Official Recordings)',
+    topic: 'Cambridge Sample Recordings 1, 7 & 9',
+    isOfficialSample: true,
+    parts: [rec1.parts[0], rec7.parts[0], rec9.parts[0]],
+  };
+}
+
 /**
  * Builds 20 Full Mock Starter Bundles for a given ExamMode:
  * - #1–#15 reuse standalone starter sets 0..14
  * - #16–#20 are unseen exclusive bundles distinct from all standalone sets
+ * - #21 is the Official Mock bundle built from Cambridge sample material
  */
 export function getStarterMockBundles(mode: ExamMode): StarterMockBundle[] {
   const readingSets = getStarterReadingSets(mode);
@@ -93,5 +124,22 @@ export function getStarterMockBundles(mode: ExamMode): StarterMockBundle[] {
     speaking: MOCK_EXCLUSIVE_SPEAKING[i],
   }));
 
-  return [...shared, ...exclusive];
+  const officialReading = OFFICIAL_READING_SETS.find((s) => s.mode === mode);
+  const officialWriting = OFFICIAL_WRITING_SETS.find((s) => s.mode === mode);
+  const official: StarterMockBundle[] =
+    officialReading && officialWriting
+      ? [
+          {
+            index: 20,
+            isExclusive: false,
+            isOfficial: true,
+            listening: buildOfficialListening(),
+            reading: officialReading,
+            writing: officialWriting,
+            speaking: OFFICIAL_SPEAKING_SETS[0],
+          },
+        ]
+      : [];
+
+  return [...shared, ...exclusive, ...official];
 }

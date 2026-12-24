@@ -50,6 +50,8 @@ export interface ListeningPart {
   speakers: ListeningSpeaker[];
   script: ListeningLine[];
   questions: ObjectiveQuestion[];
+  /** Official recording (e.g. /audio/listening-1-form-completion.mp3). When set, playback uses this file instead of TTS. */
+  audioUrl?: string;
 }
 
 export interface ListeningTest {
@@ -57,6 +59,7 @@ export interface ListeningTest {
   title: string;
   topic: string;
   isAiGenerated?: boolean;
+  isOfficialSample?: boolean;
   parts: ListeningPart[];
 }
 
@@ -73,6 +76,7 @@ export interface ReadingTest {
   title: string;
   mode: ExamMode;
   isAiGenerated?: boolean;
+  isOfficialSample?: boolean;
   passages: ReadingPassage[];
 }
 
@@ -103,6 +107,7 @@ export interface WritingTest {
   title: string;
   mode: ExamMode;
   isAiGenerated?: boolean;
+  isOfficialSample?: boolean;
   task1: {
     prompt: string;
     minWords: number;
@@ -158,6 +163,8 @@ export interface SpeakingTest {
   id: string;
   title: string;
   isAiGenerated?: boolean;
+  isOfficialSample?: boolean;
+  topic?: string;
   part1: {
     topic: string;
     questions: string[];

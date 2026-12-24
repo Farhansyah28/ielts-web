@@ -292,9 +292,11 @@ export function WritingModule({
             id: s.id,
             title: s.title,
             subtitle: s.task2.essayType,
-            badge: s.task1.chart
-              ? `${s.task1.chart.kind.toUpperCase()} + ${s.task2.essayType}`
-              : `${s.task1.letterTone || 'letter'} + ${s.task2.essayType}`,
+            badge: s.isOfficialSample
+              ? `Official · ${s.task1.chart ? s.task1.chart.kind.toUpperCase() : s.task1.letterTone || 'letter'} + ${s.task2.essayType}`
+              : s.task1.chart
+                ? `${s.task1.chart.kind.toUpperCase()} + ${s.task2.essayType}`
+                : `${s.task1.letterTone || 'letter'} + ${s.task2.essayType}`,
             bestBand: completedMap[s.id]?.bestBand,
             attempts: completedMap[s.id]?.attempts,
           })),

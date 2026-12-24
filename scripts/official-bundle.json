@@ -1,0 +1,275 @@
+{
+  "listening": [
+    [
+      {
+        "type": "completion",
+        "answer": "Mkere"
+      },
+      {
+        "type": "completion",
+        "answer": "Westall"
+      },
+      {
+        "type": "completion",
+        "answer": "BS8 9PU"
+      },
+      {
+        "type": "completion",
+        "answer": "0.75"
+      },
+      {
+        "type": "completion",
+        "answer": "0.5"
+      },
+      {
+        "type": "completion",
+        "answer": "books"
+      },
+      {
+        "type": "completion",
+        "answer": "toys"
+      },
+      {
+        "type": "completion",
+        "answer": "1700"
+      }
+    ],
+    [
+      {
+        "type": "mcq",
+        "answer": "H"
+      },
+      {
+        "type": "mcq",
+        "answer": "G"
+      },
+      {
+        "type": "mcq",
+        "answer": "D"
+      },
+      {
+        "type": "mcq",
+        "answer": "B"
+      },
+      {
+        "type": "mcq",
+        "answer": "F"
+      }
+    ],
+    [
+      {
+        "type": "completion",
+        "answer": "cigar"
+      },
+      {
+        "type": "completion",
+        "answer": "13"
+      },
+      {
+        "type": "completion",
+        "answer": "activated"
+      },
+      {
+        "type": "completion",
+        "answer": "50"
+      },
+      {
+        "type": "completion",
+        "answer": "temperature"
+      },
+      {
+        "type": "mcq",
+        "answer": "A"
+      },
+      {
+        "type": "mcq",
+        "answer": "C"
+      },
+      {
+        "type": "mcq",
+        "answer": "A"
+      },
+      {
+        "type": "mcq",
+        "answer": "B"
+      },
+      {
+        "type": "mcq",
+        "answer": "C"
+      }
+    ]
+  ],
+  "reading": [
+    [
+      {
+        "type": "tfng",
+        "answer": "FALSE"
+      },
+      {
+        "type": "tfng",
+        "answer": "TRUE"
+      },
+      {
+        "type": "tfng",
+        "answer": "NOT GIVEN"
+      },
+      {
+        "type": "tfng",
+        "answer": "TRUE"
+      },
+      {
+        "type": "tfng",
+        "answer": "TRUE"
+      },
+      {
+        "type": "tfng",
+        "answer": "FALSE"
+      },
+      {
+        "type": "completion",
+        "answer": "light"
+      },
+      {
+        "type": "completion",
+        "answer": "shells"
+      },
+      {
+        "type": "completion",
+        "answer": "mineralisation"
+      },
+      {
+        "type": "completion",
+        "answer": "histidine"
+      },
+      {
+        "type": "short_answer",
+        "answer": "gills"
+      },
+      {
+        "type": "short_answer",
+        "answer": "fangs"
+      },
+      {
+        "type": "short_answer",
+        "answer": "aircraft"
+      }
+    ],
+    [
+      {
+        "type": "ynng",
+        "answer": "YES"
+      },
+      {
+        "type": "ynng",
+        "answer": "NOT GIVEN"
+      },
+      {
+        "type": "ynng",
+        "answer": "NO"
+      },
+      {
+        "type": "ynng",
+        "answer": "NOT GIVEN"
+      },
+      {
+        "type": "ynng",
+        "answer": "NO"
+      },
+      {
+        "type": "mcq",
+        "answer": "D"
+      },
+      {
+        "type": "mcq",
+        "answer": "E"
+      },
+      {
+        "type": "mcq",
+        "answer": "C"
+      },
+      {
+        "type": "mcq",
+        "answer": "D"
+      },
+      {
+        "type": "completion",
+        "answer": "oral histories"
+      },
+      {
+        "type": "completion",
+        "answer": "humanistic study"
+      },
+      {
+        "type": "completion",
+        "answer": "historical discipline"
+      },
+      {
+        "type": "completion",
+        "answer": "scientist"
+      }
+    ],
+    [
+      {
+        "type": "mcq",
+        "answer": "B"
+      },
+      {
+        "type": "mcq",
+        "answer": "B"
+      },
+      {
+        "type": "mcq",
+        "answer": "A"
+      },
+      {
+        "type": "mcq",
+        "answer": "C"
+      },
+      {
+        "type": "mcq",
+        "answer": "A"
+      },
+      {
+        "type": "mcq",
+        "answer": "D"
+      },
+      {
+        "type": "mcq",
+        "answer": "C"
+      },
+      {
+        "type": "mcq",
+        "answer": "B"
+      },
+      {
+        "type": "mcq",
+        "answer": "G"
+      },
+      {
+        "type": "mcq",
+        "answer": "E"
+      },
+      {
+        "type": "mcq",
+        "answer": "F"
+      },
+      {
+        "type": "mcq",
+        "answer": "B"
+      },
+      {
+        "type": "mcq",
+        "answer": "C"
+      },
+      {
+        "type": "mcq",
+        "answer": "C"
+      }
+    ]
+  ],
+  "speaking": {
+    "part1": 8,
+    "part2": 1,
+    "part3": 3
+  }
+}

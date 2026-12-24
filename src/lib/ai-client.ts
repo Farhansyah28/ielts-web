@@ -3,10 +3,12 @@
 import { buildLearnerContext } from './storage';
 import {
   AISettings,
+  ChartSpec,
   ExamMode,
   ListeningTest,
   ObjectiveQuestion,
   ObjectiveReviewResult,
+  QuestionType,
   ReadingTest,
   SpeakingFeedback,
   SpeakingTest,
@@ -240,6 +242,209 @@ export function parseAIJson<T>(raw: string): T {
   throw new Error(`Format JSON dari AI tidak valid (${detail}). Coba ulangi atau ganti model di Settings.`);
 }
 
+// --- Runtime guards for AI-generated tests (prompt says schema, code enforces it) ---
+const QUESTION_TYPES: QuestionType[] = [
+  'tfng',
+  'ynng',
+  'mcq',
+  'matching_headings',
+  'completion',
+  'short_answer',
+];
+const ACCENTS = ['en-GB', 'en-AU', 'en-US'];
+const CHART_KINDS = ['line', 'bar', 'pie', 'table', 'process'];
+const LETTER_TONES = ['formal', 'semi-formal', 'informal'];
+
+type Rec = Record<string, unknown>;
+const asRec = (v: unknown): Rec => (v && typeof v === 'object' ? (v as Rec) : {});
+const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const asStr = (v: unknown, fallback = ''): string =>
+  typeof v === 'string' && v.trim() ? v.trim() : fallback;
+const asNum = (v: unknown, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+
+function uniqueIds(list: { id: string }[], prefix: string) {
+  const seen = new Set<string>();
+  list.forEach((item, i) => {
+    if (!item.id || seen.has(item.id)) item.id = `${prefix}_${i + 1}`;
+    seen.add(item.id);
+  });
+}
+
+function normalizeObjectiveQuestions(raw: unknown[], prefix: string, seq: { n: number }): ObjectiveQuestion[] {
+  return raw.map((item) => {
+    const r = asRec(item);
+    seq.n += 1;
+    const type = QUESTION_TYPES.includes(r.type as QuestionType)
+      ? (r.type as QuestionType)
+      : 'completion';
+    const q: ObjectiveQuestion = {
+      id: asStr(r.id, `${prefix}_${seq.n}`),
+      number: seq.n,
+      type,
+      prompt: asStr(r.prompt, `Question ${seq.n}`),
+      answer: asStr(r.answer),
+    };
+    const options = asArr(r.options).map((o) => asStr(o)).filter(Boolean);
+    if (options.length) q.options = options;
+    const accepted = asArr(r.acceptedAnswers).map((o) => asStr(o)).filter(Boolean);
+    if (accepted.length) q.acceptedAnswers = accepted;
+    const explanation = asStr(r.explanation);
+    if (explanation) q.explanation = explanation;
+    const evidenceRef = asStr(r.evidenceRef);
+    if (evidenceRef) q.evidenceRef = evidenceRef;
+    return q;
+  });
+}
+
+function normalizeListening(parsed: Rec): Omit<ListeningTest, 'id' | 'isAiGenerated'> {
+  const seq = { n: 0 };
+  const parts = asArr(parsed.parts).slice(0, 4).map((part, pi) => {
+    const pr = asRec(part);
+    const speakers = asArr(pr.speakers)
+      .map((s, si) => {
+        const sr = asRec(s);
+        return {
+          name: asStr(sr.name, `Speaker ${si + 1}`),
+          gender: sr.gender === 'male' ? ('male' as const) : ('female' as const),
+          accent: (ACCENTS.includes(asStr(sr.accent)) ? asStr(sr.accent) : 'en-GB') as 'en-GB' | 'en-AU' | 'en-US',
+        };
+      })
+      .filter((s) => s.name);
+    if (!speakers.length) {
+      speakers.push({ name: 'Speaker', gender: 'female', accent: 'en-GB' });
+    }
+    const script = asArr(pr.script)
+      .map((l) => {
+        const lr = asRec(l);
+        return { speaker: asStr(lr.speaker, speakers[0].name), text: asStr(lr.text) };
+      })
+      .filter((l) => l.text);
+    return {
+      partNumber: (pi + 1) as 1 | 2 | 3 | 4,
+      title: asStr(pr.title, `Part ${pi + 1}`),
+      context: asStr(pr.context),
+      speakers,
+      script,
+      questions: normalizeObjectiveQuestions(asArr(pr.questions), `q${pi + 1}`, seq),
+    };
+  });
+  uniqueIds(parts.flatMap((p) => p.questions), 'q');
+  if (!parts.length || parts.every((p) => !p.questions.length)) {
+    throw new Error('AI belum mengembalikanListening test yang lengkap (parts/questions kosong). Coba ulangi.');
+  }
+  return {
+    title: asStr(parsed.title, 'AI Listening Test'),
+    topic: asStr(parsed.topic, 'AI generated'),
+    parts,
+  };
+}
+
+function normalizeReading(parsed: Rec): Omit<ReadingTest, 'id' | 'isAiGenerated' | 'mode'> {
+  const seq = { n: 0 };
+  const passages = asArr(parsed.passages).slice(0, 3).map((passage, pi) => {
+    const pr = asRec(passage);
+    const paragraphs = asArr(pr.paragraphs).map((para, gi) => {
+      const gr = asRec(para);
+      return {
+        label: asStr(gr.label, String.fromCharCode(65 + gi)),
+        text: asStr(gr.text),
+      };
+    }).filter((p) => p.text);
+    return {
+      passageNumber: (pi + 1) as 1 | 2 | 3,
+      title: asStr(pr.title, `Passage ${pi + 1}`),
+      subtitle: asStr(pr.subtitle),
+      paragraphs,
+      questions: normalizeObjectiveQuestions(asArr(pr.questions), `r${pi + 1}`, seq),
+    };
+  });
+  uniqueIds(passages.flatMap((p) => p.questions), 'r');
+  if (!passages.length || passages.every((p) => !p.questions.length)) {
+    throw new Error('AI belum mengembalikan Reading test yang lengkap (passages/questions kosong). Coba ulangi.');
+  }
+  return {
+    title: asStr(parsed.title, 'AI Reading Test'),
+    passages,
+  };
+}
+
+function normalizeChart(raw: unknown): ChartSpec | undefined {
+  const r = asRec(raw);
+  if (!CHART_KINDS.includes(asStr(r.kind))) return undefined;
+  const kind = asStr(r.kind) as ChartSpec['kind'];
+  const labels = asArr(r.labels).map((l) => asStr(l)).filter(Boolean);
+  const series = asArr(r.series)
+    .map((s) => {
+      const sr = asRec(s);
+      return {
+        name: asStr(sr.name, 'Series'),
+        color: asStr(sr.color) || undefined,
+        values: asArr(sr.values).map((v) => asNum(v, 0)),
+      };
+    })
+    .filter((s) => s.values.length);
+  const steps = asArr(r.steps).map((s) => asStr(s)).filter(Boolean);
+  if (kind === 'process' && !steps.length && labels.length) {
+    return { kind, title: asStr(r.title, 'Process'), steps: labels, series: [], labels: [] };
+  }
+  if (!labels.length || !series.length) return undefined;
+  return {
+    kind,
+    title: asStr(r.title, 'Chart'),
+    unit: asStr(r.unit) || undefined,
+    xLabel: asStr(r.xLabel) || undefined,
+    yLabel: asStr(r.yLabel) || undefined,
+    labels,
+    series,
+    steps: steps.length ? steps : undefined,
+  };
+}
+
+function normalizeWriting(parsed: Rec, mode: ExamMode): Omit<WritingTest, 'id' | 'isAiGenerated' | 'mode'> {
+  const t1 = asRec(parsed.task1);
+  const t2 = asRec(parsed.task2);
+  const letterTone = asStr(t1.letterTone);
+  return {
+    title: asStr(parsed.title, 'AI Writing Test'),
+    task1: {
+      prompt: asStr(t1.prompt, 'Describe the visual information below.'),
+      minWords: asNum(t1.minWords, 150),
+      letterTone: mode === 'general' && LETTER_TONES.includes(letterTone)
+        ? (letterTone as 'formal' | 'semi-formal' | 'informal')
+        : undefined,
+      chart: mode === 'academic' ? normalizeChart(t1.chart) : undefined,
+    },
+    task2: {
+      prompt: asStr(t2.prompt, 'Write an essay in response to the topic.'),
+      essayType: asStr(t2.essayType, 'opinion'),
+      minWords: asNum(t2.minWords, 250),
+    },
+  };
+}
+
+function normalizeSpeaking(parsed: Rec): Omit<SpeakingTest, 'id' | 'isAiGenerated'> {
+  const p1 = asRec(parsed.part1);
+  const p2 = asRec(parsed.part2);
+  const p3 = asRec(parsed.part3);
+  const part1Questions = asArr(p1.questions).map((q) => asStr(q)).filter(Boolean);
+  if (!part1Questions.length) {
+    throw new Error('AI belum mengembalikan Speaking test yang lengkap (part1 kosong). Coba ulangi.');
+  }
+  const part3Questions = asArr(p3.questions).map((q) => asStr(q)).filter(Boolean);
+  return {
+    title: asStr(parsed.title, 'AI Speaking Test'),
+    part1: { topic: asStr(p1.topic, 'Introduction'), questions: part1Questions },
+    part2: {
+      topic: asStr(p2.topic, 'Describe a topic of your choice.'),
+      bullets: asArr(p2.bullets).map((b) => asStr(b)).filter(Boolean),
+      prepSeconds: asNum(p2.prepSeconds, 60),
+      speakSeconds: asNum(p2.speakSeconds, 120),
+    },
+    part3: { theme: asStr(p3.theme, 'Discussion'), questions: part3Questions },
+  };
+}
+
 async function callJsonAI<T>(
   settings: AISettings,
   messages: ChatMessage[],
@@ -364,13 +569,15 @@ export async function generateListeningTest(
 Topic:${options?.topicHint || 'UK/Scottish/academic contexts'}.
 Profile:${learnerCtx}`;
 
-  const parsed = await callJsonAI<Omit<ListeningTest, 'id'>>(
-    settings,
-    [
-      { role: 'system', content: SYSTEM_LISTENING_GEN },
-      { role: 'user', content: prompt },
-    ],
-    { temperature: 0.65, maxTokens: 4200 }
+  const parsed = normalizeListening(
+    await callJsonAI<Rec>(
+      settings,
+      [
+        { role: 'system', content: SYSTEM_LISTENING_GEN },
+        { role: 'user', content: prompt },
+      ],
+      { temperature: 0.65, maxTokens: options?.fullMock ? 4500 : 4200 }
+    )
   );
 
   return {
@@ -386,7 +593,7 @@ export async function generateReadingTest(
   options?: { fullMock?: boolean; topicHint?: string }
 ): Promise<ReadingTest> {
   const passageCount = options?.fullMock ? 3 : 1;
-  const qPerPassage = options?.fullMock ? 6 : 8;
+  const qPerPassage = options?.fullMock ? 10 : 8;
   const learnerCtx = buildLearnerContext('reading');
   const styleDesc =
     mode === 'academic'
@@ -398,13 +605,15 @@ Topic:${options?.topicHint || 'Varied authentic IELTS topic'}.
 Profile:${learnerCtx}
 Prioritize learner weakest question types if listed.`;
 
-  const parsed = await callJsonAI<Omit<ReadingTest, 'id'>>(
-    settings,
-    [
-      { role: 'system', content: SYSTEM_READING_GEN },
-      { role: 'user', content: prompt },
-    ],
-    { temperature: 0.65, maxTokens: 4200 }
+  const parsed = normalizeReading(
+    await callJsonAI<Rec>(
+      settings,
+      [
+        { role: 'system', content: SYSTEM_READING_GEN },
+        { role: 'user', content: prompt },
+      ],
+      { temperature: 0.65, maxTokens: 4200 }
+    )
   );
 
   return {
@@ -424,13 +633,16 @@ export async function generateWritingTest(
   const prompt = `Mode:${mode.toUpperCase()}. Topic:${topicHint || 'Varied authentic IELTS topic'}.
 Profile:${learnerCtx}`;
 
-  const parsed = await callJsonAI<Omit<WritingTest, 'id'>>(
-    settings,
-    [
-      { role: 'system', content: SYSTEM_WRITING_GEN },
-      { role: 'user', content: prompt },
-    ],
-    { temperature: 0.7, maxTokens: 2000 }
+  const parsed = normalizeWriting(
+    await callJsonAI<Rec>(
+      settings,
+      [
+        { role: 'system', content: SYSTEM_WRITING_GEN },
+        { role: 'user', content: prompt },
+      ],
+      { temperature: 0.7, maxTokens: 2000 }
+    ),
+    mode
   );
 
   return {
@@ -450,13 +662,15 @@ export async function generateSpeakingTest(
 Profile:${learnerCtx}
 Push for natural Band 7.5+ tense shifts and comparisons.`;
 
-  const parsed = await callJsonAI<Omit<SpeakingTest, 'id'>>(
-    settings,
-    [
-      { role: 'system', content: SYSTEM_SPEAKING_GEN },
-      { role: 'user', content: prompt },
-    ],
-    { temperature: 0.7, maxTokens: 1400 }
+  const parsed = normalizeSpeaking(
+    await callJsonAI<Rec>(
+      settings,
+      [
+        { role: 'system', content: SYSTEM_SPEAKING_GEN },
+        { role: 'user', content: prompt },
+      ],
+      { temperature: 0.7, maxTokens: 1400 }
+    )
   );
 
   return {
@@ -557,13 +771,17 @@ export async function gradeSpeakingSession(
   turns: SpeakingTurn[]
 ): Promise<SpeakingFeedback> {
   const learnerCtx = buildLearnerContext('speaking');
+  // Cap transcript: last 20 turns + ~6k chars so long interviews stay in token budget.
   const transcript = turns
+    .slice(-20)
     .map((t) => `[P${t.part}] ${t.role === 'examiner' ? 'E' : 'C'}: ${t.text}`)
     .join('\n');
+  const cappedTranscript =
+    transcript.length > 6000 ? transcript.slice(-6000) : transcript;
 
   const prompt = `Test:${test.title}
 Profile:${learnerCtx}
-Transcript:\n${transcript}`;
+Transcript:\n${cappedTranscript}`;
 
   return callJsonAI<SpeakingFeedback>(
     settings,

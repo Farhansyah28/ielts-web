@@ -269,7 +269,9 @@ export function ReadingModule({
             id: s.id,
             title: s.title,
             subtitle: s.passages[0]?.title,
-            badge: `${s.passages.reduce((sum, p) => sum + p.questions.length, 0)} Qs · ${s.mode}`,
+            badge: s.isOfficialSample
+              ? `Official · ${s.passages.reduce((sum, p) => sum + p.questions.length, 0)} Qs · ${s.mode}`
+              : `${s.passages.reduce((sum, p) => sum + p.questions.length, 0)} Qs · ${s.mode}`,
             bestBand: completedMap[s.id]?.bestBand,
             attempts: completedMap[s.id]?.attempts,
           })),

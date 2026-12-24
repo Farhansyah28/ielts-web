@@ -307,10 +307,10 @@ export function MockTestRunner({
             <div className="mt-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-medium text-slate-300">
-                  Pilih Paket Simulasi (20 Bundles):
+                  Pilih Paket Simulasi ({starterBundles.length} Bundles):
                 </p>
                 <span className="text-[11px] text-slate-400">
-                  #1–#15 Shared Bank · #16–#20 Exclusive Unseen
+                  #1–#15 Shared Bank · #16–#20 Exclusive Unseen · #21 Official Material
                 </span>
               </div>
               <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
@@ -326,10 +326,17 @@ export function MockTestRunner({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold text-white">Mock Bundle #{b.index + 1}</p>
+                      <p className="font-semibold text-white">
+                        {b.isOfficial ? 'Official Mock' : `Mock Bundle #${b.index + 1}`}
+                      </p>
                       {b.isExclusive && (
                         <span className="rounded-full bg-[#8f74c2]/20 px-2 py-0.5 text-[10px] font-semibold text-[#b59ce6]">
                           Exclusive · Unseen
+                        </span>
+                      )}
+                      {b.isOfficial && (
+                        <span className="rounded-full bg-[#d4a574]/20 px-2 py-0.5 text-[10px] font-semibold text-[#d4a574]">
+                          Cambridge Sample
                         </span>
                       )}
                     </div>

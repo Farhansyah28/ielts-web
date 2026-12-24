@@ -18,7 +18,7 @@ import {
   stopSpeaking,
   unlockSpeech,
 } from '@/lib/speech';
-import { STARTER_SPEAKING, STARTER_SPEAKING_SETS } from '@/lib/starter-pack';
+import { STARTER_SPEAKING, ALL_SPEAKING_SETS } from '@/lib/starter-pack';
 import {
   addAttemptRecord,
   addMistakeEntries,
@@ -525,7 +525,7 @@ export function SpeakingModule({
   };
 
   if (inLobby && !fullMock) {
-    const allSets = [...STARTER_SPEAKING_SETS, ...savedTests];
+    const allSets = [...ALL_SPEAKING_SETS, ...savedTests];
     return (
       <>
         <AILoadingOverlay
@@ -539,7 +539,7 @@ export function SpeakingModule({
         durationLabel="11–14 min interview"
         mode={mode}
         items={[
-          ...STARTER_SPEAKING_SETS.map((s) => ({
+          ...ALL_SPEAKING_SETS.map((s) => ({
             id: s.id,
             title: s.title,
             subtitle: `Part 1: ${s.part1.topic} · Part 3: ${s.part3.theme}`,

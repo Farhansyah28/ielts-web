@@ -12,7 +12,7 @@ import {
   rawScoreToBand,
 } from '@/lib/ielts';
 import { playSpeechQueue, stopSpeaking, unlockSpeech } from '@/lib/speech';
-import { STARTER_LISTENING, STARTER_LISTENING_SETS } from '@/lib/starter-pack';
+import { STARTER_LISTENING, ALL_LISTENING_SETS } from '@/lib/starter-pack';
 import {
   addAttemptRecord,
   addMistakeEntries,
@@ -90,7 +90,18 @@ export function ListeningModule({
   const [secondsLeft, setSecondsLeft] = useState(fullMock ? 30 * 60 : 15 * 60);
 
   const stopQueueRef = useRef<(() => void) | null>(null);
+  const officialAudioRef = useRef<HTMLAudioElement | null>(null);
   const questionsTopRef = useRef<HTMLDivElement | null>(null);
+
+  const stopOfficialAudio = () => {
+    const el = officialAudioRef.current;
+    if (el) {
+      el.pause();
+      el.onended = null;
+      el.onerror = null;
+      officialAudioRef.current = null;
+    }
+  };
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -101,8 +112,14 @@ export function ListeningModule({
       window.clearTimeout(id);
       stopQueueRef.current?.();
       stopSpeaking();
+      stopOfficialAudio();
     };
   }, []);
+
+  useEffect(() => {
+    const el = officialAudioRef.current;
+    if (el) el.playbackRate = playbackSpeed;
+  }, [playbackSpeed]);
 
   useEffect(() => {
     if (inLobby || !readyToStart || submitted || loadingReview) return;
@@ -133,8 +150,30 @@ export function ListeningModule({
     if (startLine === 0 && examStrictPlayOnce && playedParts[partIdx] && !submitted) return;
 
     stopQueueRef.current?.();
+    stopOfficialAudio();
     setPlayingPart(partIdx);
     setPlayedParts((prev) => ({ ...prev, [partIdx]: true }));
+
+    if (part.audioUrl) {
+      const audio = new Audio(part.audioUrl);
+      audio.playbackRate = playbackSpeed;
+      officialAudioRef.current = audio;
+      audio.onended = () => {
+        setPlayingPart(null);
+        setActiveLineIdx(null);
+        officialAudioRef.current = null;
+      };
+      audio.onerror = () => {
+        setPlayingPart(null);
+        setActiveLineIdx(null);
+        officialAudioRef.current = null;
+      };
+      void audio.play().catch(() => {
+        setPlayingPart(null);
+        officialAudioRef.current = null;
+      });
+      return;
+    }
 
     const speakerMap = new Map(part.speakers.map((s) => [s.name, s]));
     const items = part.script.slice(startLine).map((line, offset) => {
@@ -163,6 +202,7 @@ export function ListeningModule({
   const handleStopAudio = () => {
     stopQueueRef.current?.();
     stopSpeaking();
+    stopOfficialAudio();
     setPlayingPart(null);
     setActiveLineIdx(null);
   };
@@ -316,7 +356,7 @@ export function ListeningModule({
   };
 
   if (inLobby && !fullMock) {
-    const allSets = [...STARTER_LISTENING_SETS, ...savedTests];
+    const allSets = [...ALL_LISTENING_SETS, ...savedTests];
     return (
       <>
         <AILoadingOverlay
@@ -330,11 +370,13 @@ export function ListeningModule({
         durationLabel="15 min practice"
         mode={mode}
         items={[
-          ...STARTER_LISTENING_SETS.map((s) => ({
+          ...ALL_LISTENING_SETS.map((s) => ({
             id: s.id,
             title: s.title,
             subtitle: s.topic,
-            badge: `${s.parts.reduce((sum, p) => sum + p.questions.length, 0)} Qs · ${s.parts.length} Parts`,
+            badge: s.isOfficialSample
+              ? `Official audio · ${s.parts.reduce((sum, p) => sum + p.questions.length, 0)} Qs`
+              : `${s.parts.reduce((sum, p) => sum + p.questions.length, 0)} Qs · ${s.parts.length} Parts`,
             bestBand: completedMap[s.id]?.bestBand,
             attempts: completedMap[s.id]?.attempts,
           })),

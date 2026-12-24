@@ -22,8 +22,8 @@ import { averageIeltsBand } from '@/lib/ielts';
 import {
   getStarterReadingSets,
   getStarterWritingSets,
-  STARTER_LISTENING_SETS,
-  STARTER_SPEAKING_SETS,
+  ALL_LISTENING_SETS,
+  ALL_SPEAKING_SETS,
 } from '@/lib/starter-pack';
 import {
   DEFAULT_SETTINGS,
@@ -286,17 +286,17 @@ export default function HomePage() {
   const ringOffset = ringCircumference * (1 - bandRatio);
 
   const starterCounts = {
-    listening: STARTER_LISTENING_SETS.length,
+    listening: ALL_LISTENING_SETS.length,
     reading: getStarterReadingSets(mode).length,
     writing: getStarterWritingSets(mode).length,
-    speaking: STARTER_SPEAKING_SETS.length,
+    speaking: ALL_SPEAKING_SETS.length,
   };
 
   const trackStarterIds = [
-    ...STARTER_LISTENING_SETS.map((s) => s.id),
+    ...ALL_LISTENING_SETS.map((s) => s.id),
     ...getStarterReadingSets(mode).map((s) => s.id),
     ...getStarterWritingSets(mode).map((s) => s.id),
-    ...STARTER_SPEAKING_SETS.map((s) => s.id),
+    ...ALL_SPEAKING_SETS.map((s) => s.id),
   ];
   const completedStarterCount = trackStarterIds.filter((id) =>
     Boolean(completedMap[id])
